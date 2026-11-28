@@ -5,7 +5,6 @@ using InputLogic;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Newtonsoft.Json.Linq;
-using Other;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -48,6 +47,7 @@ namespace Aimmy2.AILogic
 
         private int NUM_DETECTIONS { get; set; } = 8400; // Will be set dynamically for dynamic models
         private bool IsDynamicModel { get; set; } = false;
+        private IReadOnlyDictionary<string, NodeMetadata>? _sourceInputs;
 
         // Public static property to check if current loaded model is dynamic
         public static bool CurrentModelIsDynamic { get; private set; } = false;
@@ -264,20 +264,21 @@ namespace Aimmy2.AILogic
                     catch (Exception ex) { DisableGpuCapture(ex.Message); }
                 }
                 OnnxModelLoadResult loadedModel;
-                try { loadedModel = OnnxModelSessionFactory.Load(modelPath, useDirectML, _gpuContext); }
+                try { loadedModel = OnnxModelSessionFactory.Load(modelPath, useDirectML, _gpuContext, IMAGE_SIZE); }
                 catch (Exception ex) when (_gpuContext != null)
                 {
                     DisableGpuCapture(ex.Message);
                     _gpuContext.Dispose();
                     _gpuContext = null;
-                    loadedModel = OnnxModelSessionFactory.Load(modelPath, useDirectML);
+                    loadedModel = OnnxModelSessionFactory.Load(modelPath, useDirectML, imageSize: IMAGE_SIZE);
                 }
                 _onnxModel = loadedModel.Session;
+                _sourceInputs = loadedModel.SourceInputs;
                 _usingDirectML = useDirectML;
                 _outputNames = loadedModel.OutputNames;
 
                 // Validate the onnx model output shape (ensure model is OnnxV8)
-                if (!ValidateOnnxShape())
+                if (!ValidateOnnxShape(loadedModel.SourceInputs))
                 {
                     DisposeLoadedModel();
                     return Task.FromResult(false);
@@ -359,11 +360,10 @@ namespace Aimmy2.AILogic
             Log(LogLevel.Warning, $"Zero-copy capture unavailable. Using CPU staging for this session: {reason}");
         }
 
-        private bool ValidateOnnxShape()
+        private bool ValidateOnnxShape(IReadOnlyDictionary<string, NodeMetadata> inputMetadata)
         {
             if (_onnxModel != null)
             {
-                var inputMetadata = _onnxModel.InputMetadata;
                 var outputMetadata = _onnxModel.OutputMetadata;
 
                 Log(LogLevel.Info, "=== Model Metadata ===");
@@ -731,9 +731,8 @@ namespace Aimmy2.AILogic
                     InputBindingManager.IsHoldingBinding("Second Aim Keybind"), AimSettings.ConstantAiTracking);
             if (eligible && AimSettings.CursorCheck)
             {
-                var cursor = WinAPICaller.GetCursorPosition();
-                eligible = selected!.ScreenBounds.Contains(cursor.X, cursor.Y) &&
-                    DisplayManager.IsPointInCurrentDisplay(new System.Windows.Point(cursor.X, cursor.Y));
+                eligible = WinAPICaller.TryGetCursorPosition(DisplayManager.CurrentDisplay?.Bounds ?? Rect.Empty, out var cursor) &&
+                    selected!.ScreenBounds.Contains(cursor.X, cursor.Y);
             }
 
             return _trigger.UpdateAsync(eligible, eligible && AimSettings.SprayMode,
@@ -1089,8 +1088,7 @@ namespace Aimmy2.AILogic
 
             if (useMousePosition && detectionAreaType == "Closest to Mouse")
             {
-                mousePosition = WinAPICaller.GetCursorPosition();
-                mouseOnCurrentDisplay = DisplayManager.IsPointInCurrentDisplay(new System.Windows.Point(mousePosition.X, mousePosition.Y));
+                mouseOnCurrentDisplay = WinAPICaller.TryGetCursorPosition(DisplayManager.CurrentDisplay?.Bounds ?? Rect.Empty, out mousePosition);
             }
 
             var displayBounds = new Rectangle(
@@ -1373,7 +1371,7 @@ namespace Aimmy2.AILogic
             T[] Bind<T>(T[] buffer) where T : unmanaged
             {
                 if (_usingDirectML)
-                    _fixedModelBuffers = FixedModelBuffers.TryCreate(session, IMAGE_SIZE, buffer);
+                    _fixedModelBuffers = FixedModelBuffers.TryCreate(session, IMAGE_SIZE, buffer, [1, 4 + NUM_CLASSES, NUM_DETECTIONS]);
                 if (_fixedModelBuffers != null && _gpuContext != null && !_gpuCaptureDisabled && !_benchmarkMode)
                 {
                     try { _fixedModelBuffers.BindGpuInput(_gpuContext.GetInputTensor(IMAGE_SIZE, typeof(T) == typeof(Float16))); }
@@ -1426,7 +1424,7 @@ namespace Aimmy2.AILogic
         private void ReloadBenchmarkModelSession(InferenceSession? preservedSession)
         {
             InferenceSession? previousSession = _onnxModel;
-            OnnxModelLoadResult loadedModel = OnnxModelSessionFactory.Load(_modelPath, _usingDirectML, _gpuContext);
+            OnnxModelLoadResult loadedModel = OnnxModelSessionFactory.Load(_modelPath, _usingDirectML, _gpuContext, IMAGE_SIZE, _sourceInputs);
             _onnxModel = loadedModel.Session;
             _outputNames = loadedModel.OutputNames;
 

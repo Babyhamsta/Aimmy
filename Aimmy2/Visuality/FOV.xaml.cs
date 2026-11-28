@@ -96,8 +96,7 @@ namespace Visuality
 
         private void FollowCursor(object? sender, EventArgs e)
         {
-            var cursor = WinAPICaller.GetCursorPosition();
-            if (_windowBounds.Contains(new Point(cursor.X, cursor.Y)))
+            if (WinAPICaller.TryGetCursorPosition(_windowBounds, out var cursor))
                 SetCenter(cursor);
         }
 

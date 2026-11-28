@@ -3,7 +3,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Aimmy2.AILogic
 {
-    // One owner per inference gate and input size. Only fixed-shape model outputs can be preallocated.
+    // One owner per inference gate and resolved input/output shape.
     internal sealed class FixedModelBuffers : IDisposable
     {
         private readonly string[] _inputNames, _outputNames;
@@ -13,15 +13,25 @@ namespace Aimmy2.AILogic
         internal bool HasGpuInput => _gpuInputs != null;
         internal void BindGpuInput(OrtValue input) => _gpuInputs = [input];
 
-        internal static FixedModelBuffers? TryCreate<T>(InferenceSession session, int size, T[] input) where T : unmanaged
+        internal static FixedModelBuffers? TryCreate<T>(InferenceSession session, int size, T[] input,
+            int[]? resolvedOutputShape = null) where T : unmanaged
         {
             var modelInput = session.InputMetadata.First();
             if (modelInput.Value.ElementType != typeof(T))
                 throw new ArgumentException("Input buffer precision must match the model.", nameof(input));
             var output = session.OutputMetadata.First();
             int[] shape = output.Value.Dimensions;
-            if (shape.Length != 3 || shape.Any(dimension => dimension <= 0))
-                return null;
+            if (shape.Length != 3) return null;
+            if (shape.Any(d => d <= 0))
+            {
+                if (resolvedOutputShape?.Length != shape.Length) return null;
+                for (int i = 0; i < shape.Length; i++)
+                {
+                    if (resolvedOutputShape[i] <= 0 || (shape[i] != -1 && shape[i] != resolvedOutputShape[i]))
+                        return null;
+                }
+                shape = resolvedOutputShape;
+            }
 
             long[] outputShape = Array.ConvertAll(shape, d => (long)d);
             var pinnedInput = OrtValue.CreateTensorValueFromMemory(input, [1, 3, size, size]);

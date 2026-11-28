@@ -29,7 +29,7 @@ namespace Class
 
         #region P/Invoke signatures
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetCursorPos(out POINT lpPoint);
 
@@ -64,18 +64,26 @@ namespace Class
             }
         }
 
-        public static System.Drawing.Point GetCursorPosition()
+        public static bool TryGetCursorPosition(out System.Drawing.Point point)
         {
             if (GetCursorPos(out POINT lpPoint))
             {
-                //                 return new System.Drawing.Point(Convert.ToInt16(lpPoint.X / scalingFactorX), Convert.ToInt16(lpPoint.Y / scalingFactorY));
-                return new System.Drawing.Point(lpPoint.X, lpPoint.Y);
+                point = new(lpPoint.X, lpPoint.Y);
+                return true;
             }
-            else
-            {
-                // Handle the case when GetCursorPos fails
-                throw new Exception("Failed to get cursor position.");
-            }
+            point = default;
+            return false;
+        }
+
+        public static System.Drawing.Point GetCursorPosition() => TryGetCursorPosition(out var point)
+            ? point : throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+
+        internal delegate bool CursorReader(out System.Drawing.Point point);
+
+        internal static bool TryGetCursorPosition(Rect bounds, out System.Drawing.Point point, CursorReader? reader = null)
+        {
+            reader ??= TryGetCursorPosition;
+            return reader(out point) && bounds.Contains(point.X, point.Y);
         }
 
         #endregion Functions

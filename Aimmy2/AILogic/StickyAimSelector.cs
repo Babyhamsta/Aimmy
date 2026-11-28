@@ -35,7 +35,7 @@ internal sealed class StickyAimSelector
             float positionGain = _pp * inverse, velocityGain = _pv * inverse;
             Value += positionGain * innovation;
             Velocity = Math.Clamp(Velocity + velocityGain * innovation, -maxVelocity, maxVelocity);
-            _vv -= velocityGain * _pv;
+            _vv = MathF.Max(0f, _vv - velocityGain * _pv);
             _pv = velocityGain * measurementVar;
             _pp = positionGain * measurementVar;
         }
