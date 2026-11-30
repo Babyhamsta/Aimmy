@@ -33,24 +33,48 @@ internal sealed class DirectMlGpuContext : IDisposable
     private int _size;
     private bool _half, _disposed;
     internal Luid AdapterLuid { get; private set; }
+    internal bool SupportsNativeFp16 { get; private set; }
+    internal bool NativeFp16Known { get; private set; }
+
+    private static bool? QueryNativeFp16(ID3D12Device device)
+    {
+        FeatureDataD3D12Options4 options = default;
+        return device.CheckFeatureSupport(Vortice.Direct3D12.Feature.Options4, ref options)
+            ? (bool)options.Native16BitShaderOpsSupported : null;
+    }
+
+    internal static (Luid Adapter, bool? Supported) QueryDefaultInferenceAdapter()
+    {
+        // AppendExecutionProvider_DML uses DXGI enumeration index zero by default.
+        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        factory.EnumAdapters1(OnnxModelSessionFactory.DefaultAdapterIndex, out var adapter).CheckError();
+        using (adapter)
+        using (var device = D3D12.D3D12CreateDevice<ID3D12Device>(adapter, FeatureLevel.Level_11_0))
+            return (adapter.Description1.Luid, QueryNativeFp16(device));
+    }
 
     private DirectMlGpuContext()
     { }
 
-    internal static DirectMlGpuContext Create()
+    internal static DirectMlGpuContext Create(Func<ID3D12Device, bool?>? queryNativeFp16 = null)
     {
         var (adapter, output) = CaptureManager.FindDisplayOutput();
         using (adapter)
         using (output)
-            return new DirectMlGpuContext().Initialize(adapter);
+            return new DirectMlGpuContext().Initialize(adapter, queryNativeFp16 ?? QueryNativeFp16);
     }
 
-    private DirectMlGpuContext Initialize(IDXGIAdapter1 adapter)
+    private DirectMlGpuContext Initialize(IDXGIAdapter1 adapter, Func<ID3D12Device, bool?> queryNativeFp16)
     {
         try
         {
             AdapterLuid = adapter.Description1.Luid;
             _device = D3D12.D3D12CreateDevice<ID3D12Device>(adapter, FeatureLevel.Level_11_0);
+            bool? nativeFp16;
+            try { nativeFp16 = queryNativeFp16(_device); }
+            catch (Exception) { nativeFp16 = null; }
+            NativeFp16Known = nativeFp16.HasValue;
+            SupportsNativeFp16 = nativeFp16.GetValueOrDefault();
 
             try
             {

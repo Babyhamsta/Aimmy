@@ -26,7 +26,7 @@ namespace InputLogic
             _paused = false;
         }
 
-        internal Point Step(PointF command, Point observedError, long timestamp, double smoothing, int jitterX, int jitterY)
+        internal Point Step(PointF command, PointF observedError, long timestamp, double smoothing, int jitterX, int jitterY)
         {
             double frames = _previousTime is long previous
                 ? Math.Clamp(ReferenceFramesPerSecond * Stopwatch.GetElapsedTime(previous, timestamp).TotalSeconds, 0, 4) : 1;
@@ -44,10 +44,11 @@ namespace InputLogic
             private double _filtered, _remainder;
             private int _direction;
 
-            public int Step(double command, int error, int jitter, double smoothing, double frames)
+            public int Step(double command, float error, int jitter, double smoothing, double frames)
             {
                 int direction = Math.Sign(error);
-                if (direction == 0)
+                // Inside half a physical pixel, either integer step would increase the error.
+                if (Math.Abs(error) <= .5f)
                 {
                     this = default;
                     return 0;
@@ -71,7 +72,10 @@ namespace InputLogic
                 jitter = Math.Clamp(jitter, -jitterLimit, jitterLimit);
                 double adjusted = Math.Clamp(_filtered + direction * jitter, 0, magnitude);
                 double delta = frames == 1 ? adjusted : magnitude * (1 - Math.Pow(1 - adjusted / magnitude, frames));
-                double desired = Math.Min(Math.Min(magnitude, MaxStepPerFrame * frames), delta + _remainder);
+                // Cap accumulated motion at the nearest reachable pixel. The resulting
+                // residual falls in the deadband, so rounding cannot drive a reversal.
+                double outputLimit = Math.Floor(magnitude + .5);
+                double desired = Math.Min(Math.Min(outputLimit, Math.Max(1, MaxStepPerFrame * frames)), delta + _remainder);
                 int step = (int)desired;
                 _remainder = desired - step;
                 return direction * step;

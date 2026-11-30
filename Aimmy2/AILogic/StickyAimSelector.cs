@@ -124,10 +124,33 @@ internal sealed class StickyAimSelector
     private int? _lockedId;
     private bool _sticky;
     private long? _lastObservation;
+    private long _lockSeenAt;
+    private long _expiredAt = long.MinValue;
+
+    internal bool ExpireLock(long time, double graceMilliseconds)
+    {
+        if (!_sticky || !HasLock ||
+            Stopwatch.GetElapsedTime(_lockSeenAt, time).TotalMilliseconds <= Math.Max(0, graceMilliseconds))
+            return false;
+        for (int i = _tracks.Count - 1; i >= 0; i--)
+            if (Stopwatch.GetElapsedTime(_tracks[i].SeenAt, time).TotalMilliseconds > Math.Max(0, graceMilliseconds))
+                _tracks.RemoveAt(i);
+        _lockedId = null;
+        _expiredAt = time;
+        Acquired = false;
+        return true;
+    }
 
     internal bool HasLock => _lockedId.HasValue;
     internal bool Acquired { get; private set; }
     internal int TrackCount => _tracks.Count;
+
+    internal Vector2? ObservedLockCenter()
+    {
+        foreach (ref readonly var track in CollectionsMarshal.AsSpan(_tracks))
+            if (track.Id == _lockedId && track.Measurement != null) return track.Center;
+        return null;
+    }
 
     internal Prediction? ForDisplay(Prediction? selected, IReadOnlyList<Prediction> detections,
         Vector2 crosshair, Func<RectangleF, Vector2> aimPoint, float fovSize, float minConfidence = 0)
@@ -171,7 +194,8 @@ internal sealed class StickyAimSelector
         if (_sticky != stickyAimEnabled) Reset();
         _sticky = stickyAimEnabled;
         Acquired = false;
-        if (_lastObservation is long previous && observationTime <= previous) return null;
+        if (observationTime < _expiredAt || (_lastObservation is long previous && observationTime <= previous)) return null;
+        ExpireLock(observationTime, graceMilliseconds);
         float frameDt = (float)Stopwatch.GetElapsedTime(_lastObservation ?? observationTime, observationTime).TotalSeconds;
         _lastObservation = observationTime;
         maxMatchCost = float.IsNaN(maxMatchCost) ? DefaultMaxMatchCost : Math.Clamp(maxMatchCost, 1.2f, 3.5f);
@@ -208,7 +232,11 @@ internal sealed class StickyAimSelector
         Prediction? nearest = null;
         foreach (ref readonly var track in CollectionsMarshal.AsSpan(_tracks))
         {
-            if (_sticky && track.Id == _lockedId) return track.Measurement;
+            if (_sticky && track.Id == _lockedId)
+            {
+                _lockSeenAt = track.SeenAt;
+                return track.Measurement;
+            }
             if (track.Measurement is Prediction p && p.Confidence >= minConfidence &&
                 ImprovesAcquisition(p, crosshair, aimPoint, radius * radius, ref best))
             {
@@ -218,6 +246,7 @@ internal sealed class StickyAimSelector
         }
         Acquired = nearestId.HasValue && nearestId != _lockedId;
         _lockedId = nearestId;
+        if (nearestId.HasValue) _lockSeenAt = observationTime;
         return nearest;
     }
 
@@ -390,6 +419,7 @@ internal sealed class StickyAimSelector
         _tracks.Clear();
         _lockedId = null;
         _lastObservation = null;
+        _expiredAt = long.MinValue;
         _nextId = 0;
         Acquired = false;
     }

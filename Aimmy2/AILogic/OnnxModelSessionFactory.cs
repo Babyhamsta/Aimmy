@@ -5,6 +5,7 @@ namespace Aimmy2.AILogic
 {
     internal static class OnnxModelSessionFactory
     {
+        internal const int DefaultAdapterIndex = 0;
         private static SessionOptions CreateDefaultOptions(bool useDirectML)
         {
             return new SessionOptions
@@ -65,7 +66,7 @@ namespace Aimmy2.AILogic
                 {
                     options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
                     if (gpuContext != null) gpuContext.AppendExecutionProvider(options);
-                    else options.AppendExecutionProvider_DML();
+                    else options.AppendExecutionProvider_DML(DefaultAdapterIndex);
                 }
                 else options.AppendExecutionProvider_CPU();
                 return new InferenceSession(modelPath, options);

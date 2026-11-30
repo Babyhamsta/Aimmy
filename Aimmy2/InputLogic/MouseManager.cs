@@ -58,7 +58,7 @@ namespace InputLogic
             return (mouseDownAction, mouseUpAction);
         }
 
-        public static void MoveCrosshair(int targetX, int targetY, int observedX, int observedY, long timestamp)
+        public static void MoveCrosshair(float targetX, float targetY, float observedX, float observedY, long timestamp)
         {
             string path = AimSettings.MovementPath;
             if (_lastMovementPath != path)
@@ -67,12 +67,12 @@ namespace InputLogic
                 _lastMovementPath = path;
             }
 
-            var target = new Point(targetX, targetY);
+            var target = new PointF(targetX, targetY);
             double smoothing = IsEMASmoothingEnabled ? smoothingFactor : 1;
             double sensitivity = AimSettings.MouseSensitivity;
             int jitter = AimSettings.MouseJitter;
             var command = MovementPaths.GetCommand(path, target, sensitivity);
-            var observed = new Point(observedX, observedY);
+            var observed = new PointF(observedX, observedY);
             var newPosition = Motion.Step(command, observed, timestamp, smoothing,
                 MouseRandom.Next(-jitter, jitter + 1), MouseRandom.Next(-jitter, jitter + 1));
             if (newPosition == Point.Empty) return;

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace MouseMovementLibraries.SendInputSupport
 {
@@ -10,8 +10,10 @@ namespace MouseMovementLibraries.SendInputSupport
 
         // Nori
 
+        private static readonly int InputSize = Marshal.SizeOf<INPUT>();
+
         [DllImport("user32.dll")]
-        private static extern void SendInput(int nInputs, INPUT[] pInputs, int cbSize);
+        private static extern uint SendInput(uint nInputs, ref INPUT pInputs, int cbSize);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct INPUT
@@ -54,7 +56,7 @@ namespace MouseMovementLibraries.SendInputSupport
                 }
             };
 
-            SendInput(1, [input], Marshal.SizeOf(typeof(INPUT)));
+            SendInput(1, ref input, InputSize);
         }
     }
 }

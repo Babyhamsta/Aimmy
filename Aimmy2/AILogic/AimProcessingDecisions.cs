@@ -26,8 +26,7 @@ namespace Aimmy2.AILogic
             bool secondAimKeyHeld,
             bool constantAiTracking) =>
             autoTrigger &&
-            aimKeyHeld &&
-            !secondAimKeyHeld &&
+            (aimKeyHeld || secondAimKeyHeld) &&
             !constantAiTracking;
     }
 }

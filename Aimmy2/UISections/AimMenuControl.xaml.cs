@@ -205,7 +205,7 @@ namespace Aimmy2.Controls
                     uiManager.S_StickyAimGrace = s;
                     s.Visibility = Dictionary.toggleState["Sticky Aim"] ? Visibility.Visible : Visibility.Collapsed;
                 }, tooltip: "How long to retain a missing target before another player can be selected. Default 150 ms.")
-                .AddSlider("Lock Strictness", "", .1, .1, 1.2, 3.5, s =>
+                .AddSlider("Lock Strictness", "Sensitivity", .1, .1, 1.2, 3.5, s =>
                 {
                     uiManager.S_LockStrictness = s;
                     s.Visibility = Dictionary.toggleState["Sticky Aim"] ? Visibility.Visible : Visibility.Collapsed;
@@ -213,7 +213,7 @@ namespace Aimmy2.Controls
                 .AddSlider("Lock Rescue Confidence", "", .01, .01, .25, 1, s =>
                 {
                     uiManager.S_LockRescueConfidence = s;
-                    s.SetValueFormatter(ratio => ratio.ToString("P0"));
+                    s.SetValueFormatter(ratio => $"{ratio * 100:F2} Percent");
                     s.Visibility = Dictionary.toggleState["Sticky Aim"] ? Visibility.Visible : Visibility.Collapsed;
                 }, tooltip: "Minimum confidence for retaining an existing lock, as a percentage of AI Minimum Confidence. At 100% rescue is disabled.")
                 .AddKeyChanger("Aim Keybind", k => uiManager.C_Keybind = k,

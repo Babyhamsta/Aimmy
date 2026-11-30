@@ -7,11 +7,11 @@ namespace AILogic
     {
         private long? _last;
         private long _changedX, _changedY;
-        private Point _observed, _prediction;
+        private PointF _observed, _prediction;
 
         internal void Reset() => _last = null;
 
-        internal Point Update(Point point, long timestamp, double lead)
+        internal PointF Update(PointF point, long timestamp, double lead)
         {
             if (_last is not long previous)
             {
@@ -23,7 +23,7 @@ namespace AILogic
             {
                 if (timestamp <= previous) return _prediction;
                 var estimate = Estimate(point, timestamp, Stopwatch.GetElapsedTime(previous, timestamp).TotalSeconds, lead);
-                _prediction = new Point(LimitLead(point.X, _observed.X, estimate.X, timestamp, ref _changedX),
+                _prediction = new PointF(LimitLead(point.X, _observed.X, estimate.X, timestamp, ref _changedX),
                     LimitLead(point.Y, _observed.Y, estimate.Y, timestamp, ref _changedY));
             }
 
@@ -32,7 +32,7 @@ namespace AILogic
             return _prediction;
         }
 
-        private static int LimitLead(int current, int previous, int estimate, long time, ref long lastChange)
+        private static float LimitLead(float current, float previous, float estimate, long time, ref long lastChange)
         {
             if (current != previous)
             {
@@ -45,8 +45,8 @@ namespace AILogic
             return estimate;
         }
 
-        protected abstract void Initialize(Point point, long timestamp);
-        protected abstract Point Estimate(Point point, long timestamp, double dt, double lead);
+        protected abstract void Initialize(PointF point, long timestamp);
+        protected abstract PointF Estimate(PointF point, long timestamp, double dt, double lead);
     }
 
     internal sealed class KalmanPrediction : MotionPredictor
@@ -55,7 +55,7 @@ namespace AILogic
         // Both axes use the same position/velocity covariance and measurement variance.
         private double _pp, _pv, _vv;
 
-        protected override void Initialize(Point point, long timestamp)
+        protected override void Initialize(PointF point, long timestamp)
         {
             _x = point.X;
             _y = point.Y;
@@ -64,7 +64,7 @@ namespace AILogic
             _vv = 10000;
         }
 
-        protected override Point Estimate(Point point, long timestamp, double dt, double lead)
+        protected override PointF Estimate(PointF point, long timestamp, double dt, double lead)
         {
             // Constant velocity model with continuous acceleration noise.
             const double noise = 24000;
@@ -82,7 +82,7 @@ namespace AILogic
             _pp = (1 - positionGain) * pp;
             _pv = (1 - positionGain) * pv;
             _vv += noise * dt - velocityGain * pv;
-            return new Point((int)Math.Round(_x + _vx * lead), (int)Math.Round(_y + _vy * lead));
+            return new PointF((float)(_x + _vx * lead), (float)(_y + _vy * lead));
         }
     }
 
@@ -90,14 +90,14 @@ namespace AILogic
     {
         private double _x, _y, _vx, _vy;
 
-        protected override void Initialize(Point point, long timestamp)
+        protected override void Initialize(PointF point, long timestamp)
         {
             _x = point.X;
             _y = point.Y;
             _vx = _vy = 0;
         }
 
-        protected override Point Estimate(Point point, long timestamp, double dt, double lead)
+        protected override PointF Estimate(PointF point, long timestamp, double dt, double lead)
         {
             double alpha = 1 - Math.Pow(0.5, 60 * dt);
             double dx = alpha * (point.X - _x), dy = alpha * (point.Y - _y);
@@ -105,20 +105,20 @@ namespace AILogic
             _vy += alpha * (dy / dt - _vy);
             _x += dx;
             _y += dy;
-            return new Point((int)Math.Round(_x + _vx * lead), (int)Math.Round(_y + _vy * lead));
+            return new PointF((float)(_x + _vx * lead), (float)(_y + _vy * lead));
         }
     }
 
     internal sealed class ShalloePredictionV2 : MotionPredictor
     {
-        private readonly Queue<(long Time, Point Position)> _history = new();
-        protected override void Initialize(Point point, long timestamp)
+        private readonly Queue<(long Time, PointF Position)> _history = new();
+        protected override void Initialize(PointF point, long timestamp)
         {
             _history.Clear();
             _history.Enqueue((timestamp, point));
         }
 
-        protected override Point Estimate(Point point, long timestamp, double dt, double multiplier)
+        protected override PointF Estimate(PointF point, long timestamp, double dt, double multiplier)
         {
             // Preserve the old five-frame window and lead units at the 60 Hz reference rate.
             while (_history.Count > 1 && Stopwatch.GetElapsedTime(_history.Peek().Time, timestamp).TotalSeconds > 5.0 / 60)
@@ -127,8 +127,8 @@ namespace AILogic
             _history.Enqueue((timestamp, point));
             double window = Stopwatch.GetElapsedTime(oldest.Time, timestamp).TotalSeconds;
             double factor = multiplier / (60 * window);
-            return new Point(point.X + (int)Math.Round((point.X - oldest.Position.X) * factor),
-                point.Y + (int)Math.Round((point.Y - oldest.Position.Y) * factor));
+            return new PointF(point.X + (float)((point.X - oldest.Position.X) * factor),
+                point.Y + (float)((point.Y - oldest.Position.Y) * factor));
         }
     }
 }

@@ -48,6 +48,9 @@ namespace AILogic
         internal string? SlowestReadback { get; private set; }
         internal Rectangle CapturedPixels { get; private set; }
         internal long LastCaptureTimestamp { get; private set; }
+        internal long LastObservationTimestamp { get; private set; }
+        private static long ObservationTime(long present, long acquired) =>
+            present > 0 && present <= acquired ? present : acquired;
 
         // Display change handling
         private readonly object _displayLock = new();
@@ -252,7 +255,7 @@ namespace AILogic
                 var display = DisplayBounds();
                 var (visible, destination) = CaptureTargetSelector.VisibleRegion(detectionBox, display);
                 if (visible.Width <= 0 || visible.Height <= 0) return false;
-                var result = _deskDuplication.AcquireNextFrame(1, out _, out var desktopResource);
+                var result = _deskDuplication.AcquireNextFrame(1, out var frameInfo, out var desktopResource);
                 if (result == Vortice.DXGI.ResultCode.WaitTimeout) return false;
                 if (result.Failure)
                 {
@@ -265,8 +268,9 @@ namespace AILogic
                 try
                 {
                     using (desktopResource)
-                    using (var screen = desktopResource.QueryInterface<ID3D11Texture2D>())
                     {
+                        if (frameInfo.LastPresentTime == 0 && frameInfo.LastMouseUpdateTime != 0) return false;
+                        using var screen = desktopResource.QueryInterface<ID3D11Texture2D>();
                         var box = new Box(visible.Left - display.Left, visible.Top - display.Top, 0,
                             visible.Right - display.Left, visible.Bottom - display.Top, 1);
                         if (_sharedFenceValue != 0) _context4!.Wait(_sharedFence!, _sharedFenceValue);
@@ -281,6 +285,7 @@ namespace AILogic
                 _sharedFenceValue = copyDone + 1;
                 CapturedPixels = new Rectangle(destination, visible.Size);
                 LastCaptureTimestamp = capturedAt;
+                LastObservationTimestamp = ObservationTime(frameInfo.LastPresentTime, capturedAt);
                 return true;
             }
             catch (Exception ex)
@@ -391,6 +396,8 @@ namespace AILogic
 
                 long capturedAt = Stopwatch.GetTimestamp();
                 frameAcquired = true;
+                if (frameInfo.LastPresentTime == 0 && frameInfo.LastMouseUpdateTime != 0)
+                    return HasCachedFrame(detectionBox, allowStaleCache);
 
                 using (var screenTexture = desktopResource.QueryInterface<ID3D11Texture2D>())
                 {
@@ -419,7 +426,7 @@ namespace AILogic
                     #endregion Display Bounds
 
                     _dxDevice.ImmediateContext.Flush();
-                    _pendingReadback = new(detectionBox, visible, destination, acquireStart, capturedAt);
+                    _pendingReadback = new(detectionBox, visible, destination, acquireStart, capturedAt, ObservationTime(frameInfo.LastPresentTime, capturedAt));
                     _mapTicks = _submitTicks = _waitTicks = 0;
                 }
                 desktopResource.Dispose();
@@ -452,7 +459,7 @@ namespace AILogic
         }
 
         private readonly record struct PendingReadback(Rectangle Crop, Rectangle Visible, System.Drawing.Point Destination,
-            long AcquireStart, long CapturedAt);
+            long AcquireStart, long CapturedAt, long ObservedAt);
         private PendingReadback? _pendingReadback;
         private bool _waitingForCopy;
         private long _mapTicks, _submitTicks, _waitTicks;
@@ -469,7 +476,7 @@ namespace AILogic
 
         private unsafe bool FinishReadback(Rectangle requestedCrop, Array? inputBuffer, out Rectangle capturedBox)
         {
-            var (detectionBox, visible, destination, acquireStart, capturedAt) = _pendingReadback!.Value;
+            var (detectionBox, visible, destination, acquireStart, capturedAt, observedAt) = _pendingReadback!.Value;
             capturedBox = detectionBox;
             var context = _dxDevice!.ImmediateContext;
             var texture = _stagingTex!;
@@ -550,6 +557,7 @@ namespace AILogic
                     $"pixel processing and unmap {Stopwatch.GetElapsedTime(mappedAt, end).TotalMilliseconds:F2} ms";
             }
             CapturedPixels = new Rectangle(destination, visible.Size);
+            LastObservationTimestamp = observedAt;
             LastCaptureTimestamp = capturedAt;
             return true;
         }
@@ -671,7 +679,7 @@ namespace AILogic
                     }
                 }
 
-                LastCaptureTimestamp = Stopwatch.GetTimestamp();
+                LastCaptureTimestamp = LastObservationTimestamp = Stopwatch.GetTimestamp();
                 return screenCaptureBitmap;
             }
             catch (Exception ex)

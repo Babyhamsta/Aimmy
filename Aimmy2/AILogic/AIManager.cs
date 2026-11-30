@@ -78,6 +78,7 @@ namespace Aimmy2.AILogic
         private InferenceSession? _onnxModel;
         private readonly string _modelPath;
         private bool _usingDirectML;
+        private static readonly Fp16Notice NativeFp16Notice = new();
         private DirectMlGpuContext? _gpuContext;
         private bool _gpuCaptureDisabled;
 
@@ -113,9 +114,8 @@ namespace Aimmy2.AILogic
         private List<NamedOnnxValue>? _reusableInputs;
 
         // Benchmarking
-        private readonly Dictionary<string, BenchmarkData> _benchmarks = new();
+        private readonly ThreadLocal<Dictionary<string, BenchmarkData>> _benchmarks = new(() => new(), trackAllValues: true);
 
-        private readonly object _benchmarkLock = new();
 
         private readonly CaptureManager _captureManager = new();
         private bool _trackingActive;
@@ -126,7 +126,7 @@ namespace Aimmy2.AILogic
         private readonly WiseTheFoxPrediction wtfpredictionManager = new();
         private string? _motionMethod;
 
-        private readonly TriggerButton _trigger = new(MouseManager.GetMouseActions);
+        private readonly TriggerButton _trigger = new(MouseManager.GetMouseActions, ex => Log(LogLevel.Error, $"Trigger pulse failed: {ex.Message}"));
 
         private void ResetMotion()
         {
@@ -170,45 +170,52 @@ namespace Aimmy2.AILogic
 
         private void RecordBenchmark(string name, double elapsedMs)
         {
-            lock (_benchmarkLock)
+            var benchmarks = _benchmarks.Value!;
+            if (!benchmarks.TryGetValue(name, out var data))
             {
-                if (!_benchmarks.TryGetValue(name, out var data))
-                {
-                    data = new BenchmarkData();
-                    _benchmarks[name] = data;
-                }
-
-                data.TotalTime += elapsedMs;
-                data.CallCount++;
-                if (elapsedMs > 1000.0 / 60) data.OverFrameBudget++;
-                data.MinTime = Math.Min(data.MinTime, elapsedMs);
-                data.MaxTime = Math.Max(data.MaxTime, elapsedMs);
+                data = new BenchmarkData();
+                benchmarks[name] = data;
             }
+
+            data.TotalTime += elapsedMs;
+            data.CallCount++;
+            if (elapsedMs > 1000.0 / 60) data.OverFrameBudget++;
+            data.MinTime = Math.Min(data.MinTime, elapsedMs);
+            data.MaxTime = Math.Max(data.MaxTime, elapsedMs);
         }
 
         private void PrintBenchmarks()
         {
-            lock (_benchmarkLock)
+            // DisposeResources has joined the live loop and acquired the inference gate.
+            var totals = new Dictionary<string, BenchmarkData>();
+            foreach (var writer in _benchmarks.Values)
+            foreach (var (name, sample) in writer)
             {
-                var lines = new List<string>
-                {
-                    "=== AIManager Performance Benchmarks ==="
-                };
-
-                foreach (var kvp in _benchmarks.OrderBy(x => x.Key))
-                {
-                    var data = kvp.Value;
-                    lines.Add($"{kvp.Key}: Avg={data.AverageTime:F2}ms, Min={data.MinTime:F2}ms, Max={data.MaxTime:F2}ms, Count={data.CallCount}, >16.7ms={data.OverFrameBudget}");
-                }
-
-                if (_captureManager.SlowestReadback is { } readback) lines.Add(readback);
-                lines.Add(_captureManager.ReadbackCounts);
-                lines.Add($"Zero-copy GPU frames: {_zeroCopyGpuFrames}/{_liveInferences}");
-                lines.Add($"Frames with eligible detections: {_framesWithCandidates}/{_liveInferences}, with detections but no sticky match: {_framesAwaitingMatch}");
-                lines.Add($"Active inference FPS: {(_liveSeconds > 0 ? _liveInferences / _liveSeconds : 0):F2}, selected frames: {_liveSelections}/{_liveInferences}");
-
-                Log(LogLevel.Info, string.Join(Environment.NewLine, lines));
+                if (!totals.TryGetValue(name, out var sum)) totals[name] = sum = new();
+                sum.TotalTime += sample.TotalTime;
+                sum.CallCount += sample.CallCount;
+                sum.OverFrameBudget += sample.OverFrameBudget;
+                sum.MinTime = Math.Min(sum.MinTime, sample.MinTime);
+                sum.MaxTime = Math.Max(sum.MaxTime, sample.MaxTime);
             }
+            var lines = new List<string>
+            {
+                "=== AIManager Performance Benchmarks ==="
+            };
+
+            foreach (var kvp in totals.OrderBy(x => x.Key))
+            {
+                var data = kvp.Value;
+                lines.Add($"{kvp.Key}: Avg={data.AverageTime:F2}ms, Min={data.MinTime:F2}ms, Max={data.MaxTime:F2}ms, Count={data.CallCount}, >16.7ms={data.OverFrameBudget}");
+            }
+
+            if (_captureManager.SlowestReadback is { } readback) lines.Add(readback);
+            lines.Add(_captureManager.ReadbackCounts);
+            lines.Add($"Zero-copy GPU frames: {_zeroCopyGpuFrames}/{_liveInferences}");
+            lines.Add($"Frames with eligible detections: {_framesWithCandidates}/{_liveInferences}, with detections but no sticky match: {_framesAwaitingMatch}");
+            lines.Add($"Active inference FPS: {(_liveSeconds > 0 ? _liveInferences / _liveSeconds : 0):F2}, selected frames: {_liveSelections}/{_liveInferences}");
+
+            Log(LogLevel.Info, string.Join(Environment.NewLine, lines));
         }
 
         #endregion Benchmarking
@@ -327,6 +334,14 @@ namespace Aimmy2.AILogic
             }
 
             if (_disposed) return Task.FromResult(false);
+            if (NativeFp16Notice.ShouldWarn(_usingDirectML, _reusableHalfInput != null,
+                _gpuContext == null ? null : (_gpuContext.AdapterLuid,
+                    _gpuContext.NativeFp16Known ? _gpuContext.SupportsNativeFp16 : null),
+                DirectMlGpuContext.QueryDefaultInferenceAdapter))
+            {
+                try { Log(LogLevel.Warning, "This GPU lacks native FP16 shader operations. An FP32 model may run faster on this system.", true, 6000); }
+                catch (Exception ex) { Debug.WriteLine($"FP16 notification failed: {ex.Message}"); }
+            }
             _isAiLoopRunning = true;
             _aiLoopCancellation?.Dispose();
             _aiLoopCancellation = new CancellationTokenSource();
@@ -609,7 +624,8 @@ namespace Aimmy2.AILogic
                                 activeStart = Stopwatch.GetTimestamp();
                                 Prediction? closestPrediction;
                                 Prediction? displayDetection;
-                                System.Drawing.Point? measured;
+                                PointF? measured;
+                                PointF observed;
                                 using (Benchmark("CaptureToSelection"))
                                 {
                                     // The performance helper can own the gate for an entire benchmark.
@@ -627,7 +643,10 @@ namespace Aimmy2.AILogic
                                             _trigger.Release();
                                             continue;
                                         }
-                                        closestPrediction = DetectAndSelect(out displayDetection, out measured);
+                                        closestPrediction = DetectAndSelect(out displayDetection, out measured, out observed);
+                                        if (!_lastPredictionRanInference && _stickyAimSelector.HasLock &&
+                                            _stickyAimSelector.ExpireLock(Stopwatch.GetTimestamp(), AimSettings.StickyAimGraceMs))
+                                            ResetMotion();
                                         if (_lastPredictionRanInference) _liveInferences++;
                                     }
                                     finally
@@ -643,17 +662,17 @@ namespace Aimmy2.AILogic
                                     continue;
                                 }
 
-                                if (measured is System.Drawing.Point aim)
+                                if (measured is PointF aim)
                                 {
                                     using (Benchmark("HandleAim"))
                                     {
-                                        HandleAim(aim);
+                                        HandleAim(aim, observed);
                                     }
                                 }
 
                                 using (Benchmark("AutoTrigger"))
                                 {
-                                    await UpdateTriggerAsync(closestPrediction, cancellationToken);
+                                    UpdateTrigger(closestPrediction, cancellationToken);
                                 }
                                 if (displayDetection != null)
                                     UpdateDetectionOverlay(displayDetection, cancellationToken);
@@ -662,14 +681,14 @@ namespace Aimmy2.AILogic
                                     // A capture without a new frame is different from an inference miss.
                                     _displayMissPending |= _lastPredictionRanInference;
                                     if (Stopwatch.GetElapsedTime(_lastDisplayTimestamp).TotalMilliseconds >= DetectionHideDebounceMilliseconds &&
-                                        (_displayMissPending || Stopwatch.GetElapsedTime(_captureManager.LastCaptureTimestamp).TotalMilliseconds > 150))
+                                        (_displayMissPending || Stopwatch.GetElapsedTime(_captureManager.LastObservationTimestamp).TotalMilliseconds > 150))
                                         HideDetection();
                                 }
 
                                 if (closestPrediction == null)
                                 {
                                     if (_lastPredictionRanInference && AimSettings.StickyAim && _stickyAimSelector.HasLock)
-                                        MouseManager.PauseMovement(_captureManager.LastCaptureTimestamp);
+                                        MouseManager.PauseMovement(_captureManager.LastObservationTimestamp);
                                     continue;
                                 }
 
@@ -723,19 +742,25 @@ namespace Aimmy2.AILogic
 
         #region AI Loop Functions
 
-        private Task UpdateTriggerAsync(Prediction? selected, CancellationToken token)
+        private void UpdateTrigger(Prediction? selected, CancellationToken token)
         {
-            bool eligible = selected != null && !_suppressOutputActions && _releaseVersion == InputBindingManager.AimReleaseVersion &&
+            bool enabled = !_suppressOutputActions && _releaseVersion == InputBindingManager.AimReleaseVersion &&
                 AimProcessingDecisions.ShouldAttemptAutoTrigger(AimSettings.AutoTrigger,
                     InputBindingManager.IsHoldingBinding("Aim Keybind"),
                     InputBindingManager.IsHoldingBinding("Second Aim Keybind"), AimSettings.ConstantAiTracking);
+            if (!enabled)
+            {
+                _trigger.Release();
+                return;
+            }
+            bool eligible = selected != null;
             if (eligible && AimSettings.CursorCheck)
             {
                 eligible = WinAPICaller.TryGetCursorPosition(DisplayManager.CurrentDisplay?.Bounds ?? Rect.Empty, out var cursor) &&
                     selected!.ScreenBounds.Contains(cursor.X, cursor.Y);
             }
 
-            return _trigger.UpdateAsync(eligible, eligible && AimSettings.SprayMode,
+            _trigger.Update(eligible, AimSettings.SprayMode,
                 eligible ? AimSettings.AutoTriggerDelayMilliseconds : 0, token);
         }
 
@@ -875,7 +900,7 @@ namespace Aimmy2.AILogic
             }
         }
 
-        private void HandleAim(System.Drawing.Point measured)
+        private void HandleAim(PointF measured, PointF observed)
         {
             if (_suppressOutputActions || _releaseVersion != InputBindingManager.AimReleaseVersion)
                 return;
@@ -885,7 +910,7 @@ namespace Aimmy2.AILogic
                  AimSettings.AimAssist && InputBindingManager.IsHoldingBinding("Aim Keybind") ||
                  AimSettings.AimAssist && InputBindingManager.IsHoldingBinding("Second Aim Keybind")))
             {
-                long time = _captureManager.LastCaptureTimestamp;
+                long time = _captureManager.LastObservationTimestamp;
                 string method = AimSettings.Predictions ? AimSettings.PredictionMethod : "";
                 if (_motionMethod != method)
                     ResetMotion();
@@ -902,7 +927,7 @@ namespace Aimmy2.AILogic
                         _ => measured
                     };
                 }
-                MouseManager.MoveCrosshair(correction.X, correction.Y, measured.X, measured.Y, time);
+                MouseManager.MoveCrosshair(correction.X, correction.Y, observed.X, observed.Y, time);
             }
         }
 
@@ -915,10 +940,11 @@ namespace Aimmy2.AILogic
             return sticky && hadLock && rescueRatio < 1f ? minConfidence * rescueRatio : minConfidence;
         }
 
-        private Prediction? DetectAndSelect(out Prediction? displayDetection, out System.Drawing.Point? measured, bool useMousePosition = true)
+        private Prediction? DetectAndSelect(out Prediction? displayDetection, out PointF? measured, out PointF observed, bool useMousePosition = true)
         {
             displayDetection = null;
             measured = null;
+            observed = default;
             if (_captureManager.HandlePendingDisplayChanges())
             {
                 _stickyAimSelector.Reset();
@@ -1004,6 +1030,8 @@ namespace Aimmy2.AILogic
                 bool sticky = AimSettings.StickyAim && _trackingActive;
                 float fovSize = Math.Clamp((float)AimSettings.FovSize, 0, IMAGE_SIZE);
                 float stickyThreshold = (float)AimSettings.StickyAimThreshold;
+                if (sticky && !_benchmarkMode && _stickyAimSelector.ExpireLock(_captureManager.LastObservationTimestamp, AimSettings.StickyAimGraceMs))
+                    ResetMotion();
                 bool hadLock = _stickyAimSelector.HasLock;
 
                 //redundant, but i might need later not sure
@@ -1054,7 +1082,7 @@ namespace Aimmy2.AILogic
                 {
                     finalTarget = _stickyAimSelector.SelectTarget(
                         sticky, stickyThreshold, predictions,
-                        _captureManager.LastCaptureTimestamp, crosshair, _aimPoint,
+                        _captureManager.LastObservationTimestamp, crosshair, _aimPoint,
                         AimSettings.StickyAimGraceMs, detectionBox, fovSize, minConfidence, (float)AimSettings.StickyMaxMatchCost);
                     displayDetection = AimSettings.ShowDetectedPlayer
                         ? _stickyAimSelector.ForDisplay(finalTarget, predictions, crosshair, _aimPoint, fovSize, minConfidence) : null;
@@ -1070,7 +1098,10 @@ namespace Aimmy2.AILogic
                 {
                     using var timing = Benchmark("CalculateCoordinates");
                     var error = _aimPoint(finalTarget.ScreenBounds) - crosshair;
-                    measured = System.Drawing.Point.Round(new PointF(error.X, error.Y));
+                    observed = new PointF(error.X, error.Y);
+                    if (sticky && _stickyAimSelector.ObservedLockCenter() is Vector2 center)
+                        error += center - new Vector2(finalTarget.ScreenCenterX, finalTarget.ScreenCenterY);
+                    measured = new PointF(error.X, error.Y);
                 }
                 return finalTarget;
             }
@@ -1292,7 +1323,7 @@ namespace Aimmy2.AILogic
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var frameStopwatch = Stopwatch.StartNew();
-                DetectAndSelect(out _, out _, useMousePosition: false);
+                DetectAndSelect(out _, out _, out _, useMousePosition: false);
                 frameStopwatch.Stop();
 
                 if (_lastPredictionRanInference)
@@ -1461,7 +1492,7 @@ namespace Aimmy2.AILogic
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var frameStopwatch = Stopwatch.StartNew();
-                DetectAndSelect(out _, out _, useMousePosition: false);
+                DetectAndSelect(out _, out _, out _, useMousePosition: false);
                 frameStopwatch.Stop();
                 bool ranInference = _lastPredictionRanInference;
 
@@ -1590,6 +1621,8 @@ namespace Aimmy2.AILogic
         {
             _isAiLoopRunning = false;
             _aiLoopCancellation?.Cancel();
+            try { _trigger.Release(); }
+            catch (Exception ex) { Log(LogLevel.Error, $"Trigger release failed during shutdown: {ex.Message}"); }
 
             try
             {
@@ -1644,6 +1677,7 @@ namespace Aimmy2.AILogic
             try
             {
                 PrintBenchmarks();
+                _benchmarks.Dispose();
                 _captureManager.Dispose();
                 DisposeLoadedModel();
             }
