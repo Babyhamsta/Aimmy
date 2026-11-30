@@ -564,6 +564,7 @@ namespace Aimmy2.AILogic
             }
             catch
             {
+
             }
 
             Stopwatch stopwatch = new();
