@@ -17,17 +17,14 @@ namespace InputLogic
         private static string? _lastMovementPath;
         internal static void PauseMovement(long timestamp) => Motion.Pause(timestamp);
         internal static void ResetMovement() => Motion.Reset();
-        public static double smoothingFactor = 0.5;
-        public static bool IsEMASmoothingEnabled = false;
 
         [DllImport("user32.dll")]
         private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, int dwExtraInfo);
 
         private static readonly Random MouseRandom = new();
 
-        internal static (Action down, Action up) GetMouseActions()
+        internal static (Action down, Action up) GetMouseActions(string mouseMovementMethod)
         {
-            string mouseMovementMethod = AimSettings.MouseMovementMethod;
             Action mouseDownAction;
             Action mouseUpAction;
 
@@ -58,9 +55,9 @@ namespace InputLogic
             return (mouseDownAction, mouseUpAction);
         }
 
-        public static void MoveCrosshair(float targetX, float targetY, float observedX, float observedY, long timestamp)
+        public static void MoveCrosshair(RuntimeSettings settings, float targetX, float targetY, float observedX, float observedY, long timestamp)
         {
-            string path = AimSettings.MovementPath;
+            string path = settings.MovementPath;
             if (_lastMovementPath != path)
             {
                 Motion.Reset();
@@ -68,16 +65,16 @@ namespace InputLogic
             }
 
             var target = new PointF(targetX, targetY);
-            double smoothing = IsEMASmoothingEnabled ? smoothingFactor : 1;
-            double sensitivity = AimSettings.MouseSensitivity;
-            int jitter = AimSettings.MouseJitter;
+            double smoothing = settings.EmaSmoothingEnabled ? settings.EmaSmoothing : 1;
+            double sensitivity = settings.MouseSensitivity;
+            int jitter = settings.MouseJitter;
             var command = MovementPaths.GetCommand(path, target, sensitivity);
             var observed = new PointF(observedX, observedY);
             var newPosition = Motion.Step(command, observed, timestamp, smoothing,
                 MouseRandom.Next(-jitter, jitter + 1), MouseRandom.Next(-jitter, jitter + 1));
             if (newPosition == Point.Empty) return;
 
-            switch (AimSettings.MouseMovementMethod)
+            switch (settings.MouseMovementMethod)
             {
                 case "SendInput":
                     SendInputMouse.SendMouseCommand(MOUSEEVENTF_MOVE, newPosition.X, newPosition.Y);

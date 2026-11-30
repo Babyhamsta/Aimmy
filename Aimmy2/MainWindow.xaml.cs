@@ -202,15 +202,15 @@ namespace Aimmy2
                     (Dictionary.minimizeState, "bin\\minimize.cfg"),
                     (Dictionary.bindingSettings, "bin\\binding.cfg"),
                     (Dictionary.colorState, "bin\\colors.cfg"),
-                    (Dictionary.filelocationState, "bin\\filelocations.cfg"),
-                    (Dictionary.dropdownState, "bin\\dropdown.cfg"),
-                    (Dictionary.toggleState, "bin\\toggles.cfg")
+                    (Dictionary.filelocationState, "bin\\filelocations.cfg")
                 };
 
                 foreach (var (dict, path) in configs)
                 {
                     SaveDictionary.LoadJSON(dict, path);
                 }
+                SaveDictionary.LoadJSON(Dictionary.dropdownState, "bin\\dropdown.cfg", AimSettings.ApplyDropdowns);
+                SaveDictionary.LoadJSON(Dictionary.toggleState, "bin\\toggles.cfg", AimSettings.ApplyToggles);
             });
 
             // Load these on UI thread since they might show notifications
@@ -433,7 +433,7 @@ namespace Aimmy2
             {
                 if (FileManager.AIManager == null || Dictionary.lastLoadedModel == "N/A")
                 {
-                    Dictionary.dropdownState["Image Size"] = newSize;
+                    AimSettings.SetDropdown("Image Size", newSize);
                     SettingsMenuControlInstance?.UpdateImageSizeDropdown(newSize);
                     LogManager.Log(LogManager.LogLevel.Info, $"Image size set to {newSize}x{newSize} (no model loaded)", true, 2000);
                     return true;
@@ -451,7 +451,7 @@ namespace Aimmy2
                 FileManager.AIManager = null;
                 managerToReplace.Dispose();
 
-                Dictionary.dropdownState["Image Size"] = newSize;
+                AimSettings.SetDropdown("Image Size", newSize);
 
                 var manager = new AIManager(modelPath);
                 bool loaded = await manager.InitializationTask;
@@ -461,7 +461,7 @@ namespace Aimmy2
                     FileManager.AIManager = manager;
                     Dictionary.lastLoadedModel = loadedModel;
                     string actualSize = AimSettings.ImageSize.ToString(CultureInfo.InvariantCulture);
-                    Dictionary.dropdownState["Image Size"] = actualSize;
+                    AimSettings.SetDropdown("Image Size", actualSize);
                     SettingsMenuControlInstance?.UpdateImageSizeDropdown(actualSize);
 
                     if (actualSize == newSize)
@@ -480,7 +480,7 @@ namespace Aimmy2
 
                 manager.Dispose();
                 FileManager.AIManager = null;
-                Dictionary.dropdownState["Image Size"] = previousSize;
+                AimSettings.SetDropdown("Image Size", previousSize);
                 SettingsMenuControlInstance?.UpdateImageSizeDropdown(previousSize);
                 LogManager.Log(LogManager.LogLevel.Error, $"Model could not reload at {newSize}x{newSize}. Restoring {previousSize}x{previousSize}.", true, 5000);
 
@@ -490,7 +490,7 @@ namespace Aimmy2
                     FileManager.AIManager = restoredManager;
                     Dictionary.lastLoadedModel = loadedModel;
                     string actualSize = AimSettings.ImageSize.ToString(CultureInfo.InvariantCulture);
-                    Dictionary.dropdownState["Image Size"] = actualSize;
+                    AimSettings.SetDropdown("Image Size", actualSize);
                     SettingsMenuControlInstance?.UpdateImageSizeDropdown(actualSize);
                 }
                 else
@@ -505,7 +505,7 @@ namespace Aimmy2
             {
                 if (!string.IsNullOrWhiteSpace(previousSize))
                 {
-                    Dictionary.dropdownState["Image Size"] = previousSize;
+                    AimSettings.SetDropdown("Image Size", previousSize);
                     SettingsMenuControlInstance?.UpdateImageSizeDropdown(previousSize);
                 }
 
@@ -526,7 +526,7 @@ namespace Aimmy2
                             }
 
                             string actualSize = AimSettings.ImageSize.ToString(CultureInfo.InvariantCulture);
-                            Dictionary.dropdownState["Image Size"] = actualSize;
+                            AimSettings.SetDropdown("Image Size", actualSize);
                             SettingsMenuControlInstance?.UpdateImageSizeDropdown(actualSize);
                         }
                         else
@@ -561,7 +561,7 @@ namespace Aimmy2
                     return false;
             }
 
-            Dictionary.sliderSettings["AI FPS Limit"] = recommendation.SuggestedFpsLimit;
+            AimSettings.SetSlider("AI FPS Limit", recommendation.SuggestedFpsLimit);
             if (uiManager.S_AIFpsLimit != null)
             {
                 uiManager.S_AIFpsLimit.Slider.Value = recommendation.SuggestedFpsLimit;
@@ -610,7 +610,7 @@ namespace Aimmy2
             var features = new[] { "Aim Assist", "FOV", "Show Detected Player" };
             foreach (var feature in features)
             {
-                Dictionary.toggleState[feature] = false;
+                AimSettings.SetToggle(feature, false);
             }
         }
 
@@ -754,10 +754,6 @@ namespace Aimmy2
                 {
                     StreamGuardManager.ApplyStreamGuardToAllWindows(Dictionary.toggleState[title]);
                 },
-                ["EMA Smoothening"] = () =>
-                {
-                    MouseManager.IsEMASmoothingEnabled = Dictionary.toggleState[title];
-                },
                 ["X Axis Percentage Adjustment"] = () => UpdateSliderVisibility(uiManager),
                 ["Y Axis Percentage Adjustment"] = () => UpdateSliderVisibility(uiManager)
             };
@@ -833,7 +829,7 @@ namespace Aimmy2
             {
                 var key = dropdown.DropdownTitle.Content?.ToString()
                         ?? throw new NullReferenceException("dropdown.DropdownTitle.Content.ToString() is null");
-                Dictionary.dropdownState[key] = title;
+                AimSettings.SetDropdown(key, title);
             };
 
             dropdown.DropdownBox.Items.Add(dropdownitem);
@@ -900,7 +896,7 @@ namespace Aimmy2
                 return;
             }
             var targetSize = apply ? Convert.ToDouble(Dictionary.sliderSettings["Dynamic FOV Size"]) : ActualFOV;
-            Dictionary.sliderSettings["FOV Size"] = targetSize;
+            AimSettings.SetSlider("FOV Size", targetSize);
             AnimateFOVSize(targetSize);
         }
         private void AnimateFOVSize(double targetSize)
@@ -920,7 +916,7 @@ namespace Aimmy2
 
             for (int i = 0; i < features.Length; i++)
             {
-                Dictionary.toggleState[features[i]] = false;
+                AimSettings.SetToggle(features[i], false);
                 if (toggles[i] != null)
                     UpdateToggleUI(toggles[i], false);
             }
@@ -972,23 +968,9 @@ namespace Aimmy2
             UpdateAimConfigSliderVisibility();
         }
 
-        internal static void ApplyConfigLoadDefaults(IDictionary<string, dynamic> sliderSettings)
-        {
-            sliderSettings["AI FPS Limit"] = 0;
-            sliderSettings["Sticky Aim Grace"] = StickyAimSelector.DefaultGraceMilliseconds;
-            sliderSettings["Lock Strictness"] = StickyAimSelector.DefaultMaxMatchCost;
-            sliderSettings["Lock Rescue Confidence"] = AimSettings.DefaultRescueRatio;
-            sliderSettings["NMS IoU Threshold"] = PredictionFilter.DefaultNmsIou;
-        }
-
         private void LoadConfig(string path = "bin\\configs\\Default.cfg", bool loading_from_configlist = false)
         {
-            ApplyConfigLoadDefaults(Dictionary.sliderSettings);
-            SaveDictionary.LoadJSON(Dictionary.sliderSettings, path);
-            Dictionary.sliderSettings["Lock Strictness"] = AimSettings.StickyMaxMatchCost;
-            Dictionary.sliderSettings["Lock Rescue Confidence"] = AimSettings.StickyRescueFloorRatio;
-            Dictionary.sliderSettings["NMS IoU Threshold"] = AimSettings.NmsIouThreshold;
-            SaveDictionary.LoadJSON(Dictionary.dropdownState, path);
+            SaveDictionary.LoadProfile(path);
 
             if (!loading_from_configlist || _menuControls["AimMenu"] == null)
                 return;
@@ -1131,7 +1113,7 @@ namespace Aimmy2
                 uiManager.S_XOffsetPercent.Visibility = xPercentEnabled ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void ApplySliderValues((string key, ASlider? slider, double defaultValue)[] configs, Dictionary<string, dynamic> source)
+        private void ApplySliderValues((string key, ASlider? slider, double defaultValue)[] configs, IReadOnlyDictionary<string, dynamic> source)
         {
             foreach (var (key, slider, defaultValue) in configs)
             {

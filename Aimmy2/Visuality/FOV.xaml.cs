@@ -69,7 +69,7 @@ namespace Visuality
 
             SetCenter(new System.Drawing.Point((int)(bounds.X + bounds.Width / 2),
                 (int)(bounds.Y + bounds.Height / 2)));
-            UpdateFOVSize(AimSettings.FovSize);
+            UpdateFOVSize(AimSettings.Current.FovSize);
             UpdateCursorTracking();
         }
 
@@ -85,7 +85,7 @@ namespace Visuality
 
         private void UpdateCursorTracking()
         {
-            bool follow = IsVisible && AimSettings.DetectionAreaType == "Closest to Mouse";
+            bool follow = IsVisible && AimSettings.Current.DetectionAreaType == "Closest to Mouse";
             if (_followingCursor == follow) return;
             _followingCursor = follow;
             if (follow)

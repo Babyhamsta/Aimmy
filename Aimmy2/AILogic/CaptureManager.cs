@@ -56,6 +56,7 @@ namespace AILogic
         private readonly object _displayLock = new();
 
         private int _displayChangesPending;
+        private DisplaySnapshot? _captureDisplay;
 
         // Performance tracking
         private int _consecutiveFailures = 0;
@@ -78,9 +79,12 @@ namespace AILogic
             LogManager.Log(LogLevel.Info, "Display change detected. DirectX resources will be reinitialized.");
         }
 
-        public bool HandlePendingDisplayChanges()
+        public bool HandlePendingDisplayChanges(DisplaySnapshot display)
         {
-            if (Interlocked.Exchange(ref _displayChangesPending, 0) == 0) return false;
+            bool pending = Interlocked.Exchange(ref _displayChangesPending, 0) != 0;
+            bool changed = _captureDisplay != null && _captureDisplay != display;
+            _captureDisplay = display;
+            if (!pending && !changed) return false;
             _consecutiveFailures = 0;
             DisposeDxgiResources();
             return true;
@@ -90,9 +94,9 @@ namespace AILogic
 
         #region DirectX
 
-        internal static (IDXGIAdapter1, IDXGIOutput1) FindDisplayOutput()
+        internal static (IDXGIAdapter1, IDXGIOutput1) FindDisplayOutput(DisplaySnapshot? snapshot = null)
         {
-            var display = DisplayManager.CurrentDisplay ?? throw new InvalidOperationException("No current display.");
+            var display = (snapshot ?? DisplayManager.Current).Monitor ?? throw new InvalidOperationException("No current display.");
             using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
             // Prefer the monitor identity. Use the flattened output index only if no identity matches.
             foreach (bool useIndex in new[] { false, true })
@@ -124,12 +128,13 @@ namespace AILogic
             throw new InvalidOperationException("No suitable display output found for DirectX capture.");
         }
 
-        public void InitializeDxgiDuplication()
+        public void InitializeDxgiDuplication(DisplaySnapshot? display = null)
         {
             DisposeDxgiResources();
             try
             {
-                var (targetAdapter, targetOutput1) = FindDisplayOutput();
+                _captureDisplay = display ?? DisplayManager.Current;
+                var (targetAdapter, targetOutput1) = FindDisplayOutput(_captureDisplay);
                 using var ownedAdapter = targetAdapter;
                 using var ownedOutput = targetOutput1;
                 FeatureLevel[] featureLevels = {
@@ -232,15 +237,15 @@ namespace AILogic
             _sharedSize = size;
         }
 
-        internal bool TryCaptureToGpu(Rectangle detectionBox, int imageSize, DirectMlGpuContext gpuContext,
+        internal bool TryCaptureToGpu(FrameContext context, Rectangle detectionBox, int imageSize, DirectMlGpuContext gpuContext,
             bool isFp16, out Rectangle capturedBox)
         {
             capturedBox = detectionBox;
             GpuCaptureFailure = null;
             try
             {
-                if (PrepareCaptureMethod() != "DirectX") return false;
-                if (_deskDuplication == null) InitializeDxgiDuplication();
+                if (PrepareCaptureMethod(context) != "DirectX") return false;
+                if (_deskDuplication == null) InitializeDxgiDuplication(context.Display);
                 if (_deskDuplication == null) return false;
             }
             catch
@@ -252,7 +257,7 @@ namespace AILogic
             try
             {
                 BindGpuCapture(gpuContext, imageSize);
-                var display = DisplayBounds();
+                var display = context.Display.PixelBounds;
                 var (visible, destination) = CaptureTargetSelector.VisibleRegion(detectionBox, display);
                 if (visible.Width <= 0 || visible.Height <= 0) return false;
                 var result = _deskDuplication.AcquireNextFrame(1, out var frameInfo, out var desktopResource);
@@ -281,7 +286,7 @@ namespace AILogic
                 }
                 finally { _deskDuplication.ReleaseFrame(); }
 
-                gpuContext.EnqueuePreprocess(copyDone, imageSize, visible, destination, AimSettings.ThirdPersonSupport, isFp16);
+                gpuContext.EnqueuePreprocess(copyDone, imageSize, visible, destination, context.Settings.ThirdPersonSupport, isFp16);
                 _sharedFenceValue = copyDone + 1;
                 CapturedPixels = new Rectangle(destination, visible.Size);
                 LastCaptureTimestamp = capturedAt;
@@ -344,7 +349,7 @@ namespace AILogic
             _cachedFrameBounds = Rectangle.Empty;
         }
 
-        private bool DirectX(Rectangle detectionBox, Array? inputBuffer, bool allowStaleCache, out Rectangle capturedBox)
+        private bool DirectX(FrameContext context, Rectangle detectionBox, Array? inputBuffer, bool allowStaleCache, out Rectangle capturedBox)
         {
             capturedBox = detectionBox;
             int w = detectionBox.Width;
@@ -357,7 +362,7 @@ namespace AILogic
                 // Check if we need to reinitialize
                 if (_dxDevice == null || _dxDevice.ImmediateContext == null || _deskDuplication == null)
                 {
-                    InitializeDxgiDuplication();
+                    InitializeDxgiDuplication(context.Display);
                     if (_dxDevice == null || _dxDevice.ImmediateContext == null || _deskDuplication == null)
                     {
                         Interlocked.Exchange(ref _displayChangesPending, 1);
@@ -365,7 +370,7 @@ namespace AILogic
                     }
                 }
 
-                if (_pendingReadback.HasValue) return FinishReadback(detectionBox, inputBuffer, out capturedBox);
+                if (_pendingReadback.HasValue) return FinishReadback(context.Settings.ThirdPersonSupport, detectionBox, inputBuffer, out capturedBox);
                 EnsureReadbackBuffers(w, h);
 
                 long acquireStart = Stopwatch.GetTimestamp();
@@ -403,7 +408,7 @@ namespace AILogic
                 {
                     #region Display Bounds
 
-                    var display = DisplayBounds();
+                    var display = context.Display.PixelBounds;
                     var (visible, destination) = CaptureTargetSelector.VisibleRegion(detectionBox, display);
                     if (visible.Width > 0 && visible.Height > 0)
                     {
@@ -433,7 +438,7 @@ namespace AILogic
                 desktopResource = null;
                 frameAcquired = false;
                 _deskDuplication.ReleaseFrame();
-                return FinishReadback(detectionBox, inputBuffer, out capturedBox);
+                return FinishReadback(context.Settings.ThirdPersonSupport, detectionBox, inputBuffer, out capturedBox);
             }
             catch (Exception e)
             {
@@ -474,7 +479,7 @@ namespace AILogic
             return false;
         }
 
-        private unsafe bool FinishReadback(Rectangle requestedCrop, Array? inputBuffer, out Rectangle capturedBox)
+        private unsafe bool FinishReadback(bool thirdPersonSupport, Rectangle requestedCrop, Array? inputBuffer, out Rectangle capturedBox)
         {
             var (detectionBox, visible, destination, acquireStart, capturedAt, observedAt) = _pendingReadback!.Value;
             capturedBox = detectionBox;
@@ -532,12 +537,12 @@ namespace AILogic
             {
                 if (inputBuffer is Float16[] halves)
                     MathUtil.BgraToHalfArrayInPlace((byte*)map.DataPointer, (int)map.RowPitch, visible,
-                        destination, AimSettings.ThirdPersonSupport, halves, detectionBox.Width);
+                        destination, thirdPersonSupport, halves, detectionBox.Width);
                 else if (inputBuffer is float[] floats)
                     MathUtil.BgraToFloatArrayInPlace((byte*)map.DataPointer, (int)map.RowPitch, visible,
-                        destination, AimSettings.ThirdPersonSupport, floats, detectionBox.Width);
+                        destination, thirdPersonSupport, floats, detectionBox.Width);
                 else
-                    CopyToBitmap(map, detectionBox, visible, destination);
+                    CopyToBitmap(thirdPersonSupport, map, detectionBox, visible, destination);
             }
             finally
             {
@@ -562,7 +567,7 @@ namespace AILogic
             return true;
         }
 
-        private void CopyToBitmap(MappedSubresource map, Rectangle detectionBox, Rectangle visible, System.Drawing.Point destination)
+        private void CopyToBitmap(bool thirdPersonSupport, MappedSubresource map, Rectangle detectionBox, Rectangle visible, System.Drawing.Point destination)
         {
             int w = detectionBox.Width, h = detectionBox.Height;
             var boundsRect = new Rectangle(0, 0, w, h);
@@ -599,7 +604,7 @@ namespace AILogic
                         }
                     }
 
-                    if (AimSettings.ThirdPersonSupport) // a mask basically
+                    if (thirdPersonSupport) // a mask basically
                     {
                         int width = w / 2;
                         int height = h / 2;
@@ -642,10 +647,7 @@ namespace AILogic
 
         #region GDI
 
-        private static Rectangle DisplayBounds() => new(DisplayManager.ScreenLeft, DisplayManager.ScreenTop,
-            DisplayManager.ScreenWidth, DisplayManager.ScreenHeight);
-
-        private Bitmap GDIScreen(Rectangle detectionBox)
+        private Bitmap GDIScreen(FrameContext context, Rectangle detectionBox)
         {
             if (_dxDevice != null || _deskDuplication != null)
             {
@@ -662,13 +664,13 @@ namespace AILogic
             {
                 using (var g = Graphics.FromImage(screenCaptureBitmap))
                 {
-                    var (visible, destination) = CaptureTargetSelector.VisibleRegion(detectionBox, DisplayBounds());
+                    var (visible, destination) = CaptureTargetSelector.VisibleRegion(detectionBox, context.Display.PixelBounds);
                     CapturedPixels = new Rectangle(destination, visible.Size);
                     if (visible.Size != detectionBox.Size) g.Clear(System.Drawing.Color.Black);
                     if (visible.Width > 0 && visible.Height > 0)
                         g.CopyFromScreen(visible.Location, destination, visible.Size, CopyPixelOperation.SourceCopy);
 
-                    if (AimSettings.ThirdPersonSupport)
+                    if (context.Settings.ThirdPersonSupport)
                     {
                         int width = screenCaptureBitmap.Width / 2;
                         int height = screenCaptureBitmap.Height / 2;
@@ -692,32 +694,32 @@ namespace AILogic
         #endregion GDI
 
         // The inference gate serializes borrowers. Export takes its own copy before queuing work.
-        internal Bitmap? BorrowFrame(Rectangle detectionBox, out Rectangle capturedBox, bool allowStaleCache = false)
+        internal Bitmap? BorrowFrame(FrameContext context, Rectangle detectionBox, out Rectangle capturedBox, bool allowStaleCache = false)
         {
             capturedBox = detectionBox;
-            if (PrepareCaptureMethod() == "DirectX")
-                return DirectX(detectionBox, null, allowStaleCache, out capturedBox) ? directXBitmap : null;
-            return GDIScreen(detectionBox);
+            if (PrepareCaptureMethod(context) == "DirectX")
+                return DirectX(context, detectionBox, null, allowStaleCache, out capturedBox) ? directXBitmap : null;
+            return GDIScreen(context, detectionBox);
         }
 
-        internal bool TryCaptureToTensor(Rectangle detectionBox, float[] inputBuffer, int imageSize, out Rectangle capturedBox) =>
-            TryCaptureToTensorCore(detectionBox, inputBuffer, imageSize, out capturedBox);
+        internal bool TryCaptureToTensor(FrameContext context, Rectangle detectionBox, float[] inputBuffer, int imageSize, out Rectangle capturedBox) =>
+            TryCaptureToTensorCore(context, detectionBox, inputBuffer, imageSize, out capturedBox);
 
-        internal bool TryCaptureToTensor(Rectangle detectionBox, Float16[] inputBuffer, int imageSize, out Rectangle capturedBox) =>
-            TryCaptureToTensorCore(detectionBox, inputBuffer, imageSize, out capturedBox);
+        internal bool TryCaptureToTensor(FrameContext context, Rectangle detectionBox, Float16[] inputBuffer, int imageSize, out Rectangle capturedBox) =>
+            TryCaptureToTensorCore(context, detectionBox, inputBuffer, imageSize, out capturedBox);
 
-        private bool TryCaptureToTensorCore(Rectangle detectionBox, Array inputBuffer, int imageSize, out Rectangle capturedBox)
+        private bool TryCaptureToTensorCore(FrameContext context, Rectangle detectionBox, Array inputBuffer, int imageSize, out Rectangle capturedBox)
         {
             capturedBox = detectionBox;
             if (detectionBox.Width != imageSize || detectionBox.Height != imageSize ||
                 inputBuffer.Length != checked(3 * imageSize * imageSize))
                 throw new ArgumentException("Capture bounds and input tensor dimensions must match.");
-            return PrepareCaptureMethod() == "DirectX" && DirectX(detectionBox, inputBuffer, false, out capturedBox);
+            return PrepareCaptureMethod(context) == "DirectX" && DirectX(context, detectionBox, inputBuffer, false, out capturedBox);
         }
 
-        private string PrepareCaptureMethod()
+        private string PrepareCaptureMethod(FrameContext context)
         {
-            string selectedMethod = AimSettings.ScreenCaptureMethod;
+            string selectedMethod = context.Settings.ScreenCaptureMethod;
 
             // If DirectX failed permanently, force GDI+
             if (_directXFailedPermanently && selectedMethod == "DirectX")
@@ -747,7 +749,7 @@ namespace AILogic
                 }
                 else
                 {
-                    InitializeDxgiDuplication();
+                    InitializeDxgiDuplication(context.Display);
                 }
             }
 

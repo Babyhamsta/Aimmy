@@ -16,37 +16,16 @@ namespace Aimmy2.Class
 
         public static event EventHandler<DisplayChangedEventArgs>? DisplayChanged;
 
-        // Properties for current display
-        public static int CurrentDisplayIndex
-        {
-            get
-            {
-                lock (_lockObject)
-                {
-                    return _currentDisplayIndex;
-                }
-            }
-        }
+        private static volatile DisplaySnapshot _current = new(null);
+        internal static DisplaySnapshot Current => _current;
 
-        public static DisplayInfo? CurrentDisplay
-        {
-            get
-            {
-                lock (_lockObject)
-                {
-                    return _currentDisplay;
-                }
-            }
-        }
-
-        // Screen properties for current display - with safety checks
-        public static int ScreenWidth => (int)(CurrentDisplay?.Bounds.Width ?? SystemParameters.PrimaryScreenWidth);
-        public static int ScreenHeight => (int)(CurrentDisplay?.Bounds.Height ?? SystemParameters.PrimaryScreenHeight);
-        public static int ScreenLeft => (int)(CurrentDisplay?.Bounds.Left ?? 0);
-        public static int ScreenTop => (int)(CurrentDisplay?.Bounds.Top ?? 0);
-
-        // Working area (excludes taskbar)
-        public static Rect WorkingArea => CurrentDisplay?.WorkingArea ?? SystemParameters.WorkArea;
+        public static int CurrentDisplayIndex => Current.Index;
+        public static DisplayInfo? CurrentDisplay => Current.Monitor;
+        public static int ScreenWidth => Current.PixelBounds.Width;
+        public static int ScreenHeight => Current.PixelBounds.Height;
+        public static int ScreenLeft => Current.PixelBounds.Left;
+        public static int ScreenTop => Current.PixelBounds.Top;
+        public static Rect WorkingArea => Current.WorkingArea;
 
         public static void Initialize()
         {
@@ -99,7 +78,8 @@ namespace Aimmy2.Class
                 EnumerateDisplays();
                 if (count != _displays.Count || previous?.Index != _currentDisplay?.Index ||
                     previous?.DeviceName != _currentDisplay?.DeviceName ||
-                    previous?.Bounds != _currentDisplay?.Bounds || previous?.WorkingArea != _currentDisplay?.WorkingArea)
+                    previous?.Bounds != _currentDisplay?.Bounds || previous?.IsPrimary != _currentDisplay?.IsPrimary ||
+                    previous?.WorkingArea != _currentDisplay?.WorkingArea)
                     change = Snapshot();
             }
             Publish(change);
@@ -127,20 +107,25 @@ namespace Aimmy2.Class
                 if (displayIndex < 0 || displayIndex >= _displays.Count) return false;
                 _currentDisplayIndex = displayIndex;
                 _currentDisplay = _displays[displayIndex];
-                Dictionary.sliderSettings["SelectedDisplay"] = displayIndex;
+                AimSettings.SetSlider("SelectedDisplay", displayIndex);
                 change = Snapshot();
             }
             Publish(change);
             return true;
         }
 
-        private static DisplayChangedEventArgs? Snapshot() => _currentDisplay == null ? null : new()
+        // Called under the writer lock, before subscribers are notified.
+        private static DisplayChangedEventArgs? Snapshot()
         {
-            DisplayIndex = _currentDisplayIndex,
-            DisplayInfo = _currentDisplay,
-            Bounds = _currentDisplay.Bounds,
-            WorkingArea = _currentDisplay.WorkingArea
-        };
+            _current = new(_currentDisplay);
+            return _currentDisplay == null ? null : new()
+            {
+                DisplayIndex = _currentDisplayIndex,
+                DisplayInfo = _currentDisplay,
+                Bounds = _currentDisplay.Bounds,
+                WorkingArea = _currentDisplay.WorkingArea
+            };
+        }
 
         // Subscribers can dispatch to WPF and read display state on a different thread.
         private static void Publish(DisplayChangedEventArgs? change)
@@ -189,10 +174,8 @@ namespace Aimmy2.Class
         /// </summary>
         public static Point ScreenToDisplay(Point screenPoint)
         {
-            return new Point(
-                screenPoint.X - ScreenLeft,
-                screenPoint.Y - ScreenTop
-            );
+            var bounds = Current.PixelBounds;
+            return new Point(screenPoint.X - bounds.Left, screenPoint.Y - bounds.Top);
         }
 
         /// <summary>
@@ -200,10 +183,8 @@ namespace Aimmy2.Class
         /// </summary>
         public static Point DisplayToScreen(Point displayPoint)
         {
-            return new Point(
-                displayPoint.X + ScreenLeft,
-                displayPoint.Y + ScreenTop
-            );
+            var bounds = Current.PixelBounds;
+            return new Point(displayPoint.X + bounds.Left, displayPoint.Y + bounds.Top);
         }
 
         /// <summary>
@@ -314,13 +295,25 @@ namespace Aimmy2.Class
         public Rect WorkingArea { get; set; }
     }
 
+    internal sealed class DisplaySnapshot(DisplayInfo? monitor)
+    {
+        public DisplayInfo? Monitor { get; } = monitor;
+        public int Index => Monitor?.Index ?? -1;
+        public Rect CursorBounds => Monitor?.Bounds ?? Rect.Empty;
+        public Rect WorkingArea { get; } = monitor?.WorkingArea ?? SystemParameters.WorkArea;
+        public System.Drawing.Rectangle PixelBounds { get; } = new(
+            (int)(monitor?.Bounds.Left ?? 0), (int)(monitor?.Bounds.Top ?? 0),
+            (int)(monitor?.Bounds.Width ?? SystemParameters.PrimaryScreenWidth),
+            (int)(monitor?.Bounds.Height ?? SystemParameters.PrimaryScreenHeight));
+    }
+
     public class DisplayInfo
     {
-        public int Index { get; set; }
-        public bool IsPrimary { get; set; }
-        public string DeviceName { get; set; } = "";
-        public Rect Bounds { get; set; }
-        public Rect WorkingArea { get; set; }
+        public int Index { get; init; }
+        public bool IsPrimary { get; init; }
+        public string DeviceName { get; init; } = "";
+        public Rect Bounds { get; init; }
+        public Rect WorkingArea { get; init; }
     }
 
     // Helper class to enumerate monitors using WPF methods

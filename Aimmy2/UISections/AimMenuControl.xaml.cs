@@ -165,7 +165,7 @@ namespace Aimmy2.Controls
                     {
                         if (Dictionary.toggleState["Aim Assist"] && Dictionary.lastLoadedModel == "N/A")
                         {
-                            Dictionary.toggleState["Aim Assist"] = false;
+                            AimSettings.SetToggle("Aim Assist", false);
                             _mainWindow.UpdateToggleUI(t, false);
                             LogManager.Log(LogManager.LogLevel.Warning, "Please load a model first", true);
                         }
@@ -180,12 +180,12 @@ namespace Aimmy2.Controls
                         {
                             if (Dictionary.lastLoadedModel == "N/A")
                             {
-                                Dictionary.toggleState["Constant AI Tracking"] = false;
+                                AimSettings.SetToggle("Constant AI Tracking", false);
                                 _mainWindow.UpdateToggleUI(t, false);
                             }
                             else
                             {
-                                Dictionary.toggleState["Aim Assist"] = true;
+                                AimSettings.SetToggle("Aim Assist", true);
                                 _mainWindow.UpdateToggleUI(uiManager.T_AimAligner, true);
                             }
                         }
@@ -270,7 +270,7 @@ namespace Aimmy2.Controls
                 }, tooltip: "How mouse movements are sent. Try different options if aim assist isn't working.")
                 .AddDropdown("Movement Path", d =>
                 {
-                    string savedPath = AimSettings.MovementPath;
+                    string savedPath = AimSettings.Current.MovementPath;
                     d.DropdownBox.SelectedIndex = -1;
                     uiManager.D_MovementPath = d;
                     _mainWindow.AddDropdownItem(d, "Cubic Bezier");
@@ -404,17 +404,8 @@ namespace Aimmy2.Controls
                 }, tooltip: "How many frames ahead to predict. Higher = more prediction, may overshoot.")
                 .AddToggle("EMA Smoothening", t => uiManager.T_EMASmoothing = t,
                     tooltip: "Smooth out aim movements to reduce jitter and make tracking steadier.")
-                .AddSlider("EMA Smoothening", "Amount", 0.01, 0.01, 0.01, 1, s =>
-                {
-                    uiManager.S_EMASmoothing = s;
-                    s.Slider.ValueChanged += (sender, e) =>
-                    {
-                        if (Dictionary.toggleState["EMA Smoothening"])
-                        {
-                            MouseManager.smoothingFactor = s.Slider.Value;
-                        }
-                    };
-                }, tooltip: "How much smoothing to apply. Lower = smoother but slower, higher = faster but jittery.")
+                .AddSlider("EMA Smoothening", "Amount", 0.01, 0.01, 0.01, 1, s => uiManager.S_EMASmoothing = s,
+                    tooltip: "How much smoothing to apply. Lower = smoother but slower, higher = faster but jittery.")
                 .AddSeparator();
         }
 
@@ -552,7 +543,7 @@ namespace Aimmy2.Controls
 
             builder.AddDropdown("Tracer Position", d =>
             {
-                string savedPosition = AimSettings.TracerPosition;
+                string savedPosition = AimSettings.Current.TracerPosition;
                 d.DropdownBox.SelectedIndex = -1;
                 uiManager.D_TracerPosition = d;
                 // Changed the positions of these as top is above middle & bottom - ts (this) bothered me so i had to
@@ -772,7 +763,7 @@ namespace Aimmy2.Controls
             // Handle click
             toggle.Reader.Click += (sender, e) =>
             {
-                Dictionary.toggleState[title] = !Dictionary.toggleState[title];
+                AimSettings.SetToggle(title, !Dictionary.toggleState[title]);
                 _mainWindow.UpdateToggleUI(toggle, Dictionary.toggleState[title]);
                 _mainWindow.Toggle_Action(title);
             };
@@ -815,7 +806,7 @@ namespace Aimmy2.Controls
             };
 
             slider.Slider.Value = Dictionary.sliderSettings.TryGetValue(title, out var value) ? value : min;
-            slider.Slider.ValueChanged += (s, e) => Dictionary.sliderSettings[title] = slider.Slider.Value;
+            slider.Slider.ValueChanged += (s, e) => AimSettings.SetSlider(title, slider.Slider.Value);
 
             return slider;
         }

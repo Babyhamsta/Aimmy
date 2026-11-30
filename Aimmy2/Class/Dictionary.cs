@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Aimmy2.AILogic;
 using Visuality;
 
@@ -19,7 +20,9 @@ namespace Aimmy2.Class
             { "Model Switch Keybind", "OemPipe"}
         };
 
-        public static Dictionary<string, dynamic> sliderSettings = new()
+        public static IReadOnlyDictionary<string, dynamic> sliderSettings => AimSettings.Current.Sliders;
+
+        internal static readonly ImmutableDictionary<string, dynamic> DefaultSliders = new Dictionary<string, dynamic>()
         {
             { "Suggested Model", ""},
             { "AI FPS Limit", 0 },
@@ -46,11 +49,13 @@ namespace Aimmy2.Class
             { "Corner Radius", 0 },
             { "Border Thickness", 1 },
             { "Opacity", 1 }
-        };
+        }.ToImmutableDictionary();
 
         // Make sure the Settings Name is the EXACT Same as the Toggle Name or I will smack you :joeangy:
         // nori
-        public static Dictionary<string, dynamic> toggleState = new()
+        public static IReadOnlyDictionary<string, dynamic> toggleState => AimSettings.Current.Toggles;
+
+        internal static readonly ImmutableDictionary<string, dynamic> DefaultToggles = new Dictionary<string, dynamic>()
         {
             { "Aim Assist", false },
             { "Sticky Aim", false },
@@ -81,7 +86,7 @@ namespace Aimmy2.Class
             //--
             { "X Axis Percentage Adjustment", false },
             { "Y Axis Percentage Adjustment", false }
-        };
+        }.ToImmutableDictionary();
 
         public static Dictionary<string, dynamic> minimizeState = new()
         {
@@ -98,7 +103,9 @@ namespace Aimmy2.Class
             { "Screen Settings", false}
         };
 
-        public static Dictionary<string, dynamic> dropdownState = new()
+        public static IReadOnlyDictionary<string, dynamic> dropdownState => AimSettings.Current.Dropdowns;
+
+        internal static readonly ImmutableDictionary<string, dynamic> DefaultDropdowns = new Dictionary<string, dynamic>()
         {
             { "Prediction Method", "Kalman Filter" },
             { "Detection Area Type", "Closest to Center Screen" },
@@ -109,7 +116,7 @@ namespace Aimmy2.Class
             { "Movement Path", "Cubic Bezier" },
             { "Image Size", "640" },
             { "Target Class", "Best Confidence" }
-        };
+        }.ToImmutableDictionary();
 
         public static Dictionary<string, dynamic> colorState = new()
         {

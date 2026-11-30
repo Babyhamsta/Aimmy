@@ -99,7 +99,7 @@ namespace Other
                         originalToggleStates[key] = originalValue;
                     }
 
-                    Dictionary.toggleState[key] = false;
+                    AimSettings.SetToggle(key, false);
                 }
 
                 // Let the AI finish up
@@ -145,10 +145,7 @@ namespace Other
             finally
             {
                 // Restore original values
-                foreach (var keyValuePair in originalToggleStates)
-                {
-                    Dictionary.toggleState[keyValuePair.Key] = keyValuePair.Value;
-                }
+                AimSettings.ApplyToggles(originalToggleStates);
 
                 CurrentlyLoadingModel = false;
                 ModelOperationLock.Release();
@@ -238,8 +235,6 @@ namespace Other
             string configPath = Path.Combine("bin/configs", selectedConfig);
             Dictionary.lastLoadedConfig = selectedConfig;
 
-            Aimmy2.MainWindow.ApplyConfigLoadDefaults(Dictionary.sliderSettings);
-            SaveDictionary.LoadJSON(Dictionary.sliderSettings, configPath);
             PropertyChanger.PostNewConfig(configPath, true);
 
             SelectedConfigNotifier.Content = "Loaded Config: " + selectedConfig;

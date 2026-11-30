@@ -49,7 +49,7 @@ namespace UILibrary
             var selectedItemContent = ((ComboBoxItem)DropdownBox.SelectedItem)?.Content?.ToString();
             if (selectedItemContent != null)
             {
-                Dictionary.dropdownState[_settingKey] = selectedItemContent;
+                AimSettings.SetDropdown(_settingKey, selectedItemContent);
             }
         }
     }

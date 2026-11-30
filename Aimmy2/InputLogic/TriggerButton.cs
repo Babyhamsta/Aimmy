@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace InputLogic;
 
-internal sealed class TriggerButton(Func<(Action down, Action up)> getActions,
+internal sealed class TriggerButton(Func<string, (Action down, Action up)> getActions,
     Action<Exception> reportError, Func<long>? timestamp = null,
     Func<int, CancellationToken, Task>? delay = null)
 {
@@ -10,9 +10,12 @@ internal sealed class TriggerButton(Func<(Action down, Action up)> getActions,
     private readonly Func<long> _now = timestamp ?? Stopwatch.GetTimestamp;
     private readonly Func<int, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private Action? _release;
+    private string? _heldBackend;
     private long _generation;
     private bool _pulse;
     private long? _lastClick;
+    private long? _sprayMissStart;
+    private static readonly TimeSpan SprayMissGrace = TimeSpan.FromMilliseconds(50);
 
     internal void Release()
     {
@@ -24,13 +27,16 @@ internal sealed class TriggerButton(Func<(Action down, Action up)> getActions,
         var up = _release;
         if (up == null) return;
         _release = null;
+        _heldBackend = null;
+        _sprayMissStart = null;
         _generation++;
         if (_pulse) _lastClick = _now();
         _pulse = false;
         up();
     }
 
-    internal void Update(bool eligible, bool spray, int delayMs, CancellationToken cancellation)
+    // Null means there was no new observation. Only an eligible observation can start a press.
+    internal void Update(string backend, bool? eligible, bool spray, int delayMs, CancellationToken cancellation)
     {
         lock (_gate)
         {
@@ -39,23 +45,33 @@ internal sealed class TriggerButton(Func<(Action down, Action up)> getActions,
                 ReleaseHeld();
                 return;
             }
-            if (!eligible && _release == null) return;
-            var (down, up) = getActions();
             if (_release != null)
             {
-                if (_release == up && _pulse == !spray && (_pulse || eligible)) return;
+                if (_heldBackend == backend && _pulse == !spray && (_pulse || KeepSprayHeld(eligible))) return;
                 ReleaseHeld();
             }
-            if (!eligible) return;
+            if (eligible != true) return;
             if (!spray && _lastClick is long last &&
                 Stopwatch.GetElapsedTime(last, _now()).TotalMilliseconds < delayMs) return;
 
+            var (down, up) = getActions(backend);
+            _heldBackend = backend;
             _release = up;
             _pulse = !spray;
             try { down(); }
             catch { ReleaseHeld(); throw; }
             if (_pulse) _ = FinishPulseAsync(_generation, cancellation);
         }
+    }
+
+    private bool KeepSprayHeld(bool? eligible)
+    {
+        if (eligible == true)
+            _sprayMissStart = null;
+        else if (eligible == false)
+            _sprayMissStart ??= _now();
+        // A timeout can expire an existing miss but cannot start one.
+        return _sprayMissStart is not long start || Stopwatch.GetElapsedTime(start, _now()) < SprayMissGrace;
     }
 
     private async Task FinishPulseAsync(long generation, CancellationToken cancellation)

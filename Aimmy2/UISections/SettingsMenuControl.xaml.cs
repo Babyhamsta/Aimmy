@@ -349,7 +349,7 @@ namespace Aimmy2.Controls
 
         private void UpdateDisplayRelatedSettings(DisplayChangedEventArgs e)
         {
-            Dictionary.sliderSettings["SelectedDisplay"] = e.DisplayIndex;
+            AimSettings.SetSlider("SelectedDisplay", e.DisplayIndex);
         }
 
         private async Task ResetToMouseEvent()
@@ -479,7 +479,7 @@ namespace Aimmy2.Controls
             // Handle click
             toggle.Reader.Click += (sender, e) =>
             {
-                Dictionary.toggleState[title] = !Dictionary.toggleState[title];
+                AimSettings.SetToggle(title, !Dictionary.toggleState[title]);
                 _mainWindow.UpdateToggleUI(toggle, Dictionary.toggleState[title]);
                 _mainWindow.Toggle_Action(title);
             };
@@ -523,7 +523,7 @@ namespace Aimmy2.Controls
             };
 
             slider.Slider.Value = Dictionary.sliderSettings.TryGetValue(title, out var value) ? value : min;
-            slider.Slider.ValueChanged += (s, e) => Dictionary.sliderSettings[title] = slider.Slider.Value;
+            slider.Slider.ValueChanged += (s, e) => AimSettings.SetSlider(title, slider.Slider.Value);
 
             return slider;
         }

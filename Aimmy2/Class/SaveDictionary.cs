@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using Aimmy2.Class;
+using Newtonsoft.Json;
 using Other;
 using System.IO;
 using MessageBox = System.Windows.MessageBox;
@@ -33,7 +34,7 @@ namespace Class
                 }
             }
         }
-        public static void WriteJSON(Dictionary<string, dynamic> dictionary, string path = "bin\\configs\\Default.cfg", string SuggestedModel = "", string ExtraStrings = "")
+        public static void WriteJSON(IReadOnlyDictionary<string, dynamic> dictionary, string path = "bin\\configs\\Default.cfg", string SuggestedModel = "", string ExtraStrings = "")
         {
             try
             {
@@ -62,6 +63,20 @@ namespace Class
 
         public static void LoadJSON(Dictionary<string, dynamic> dictionary, string path = "bin\\configs\\Default.cfg", bool strict = true)
         {
+            LoadJSON(dictionary, path, configuration =>
+            {
+                foreach (var (key, value) in configuration)
+                    if (!strict || dictionary.ContainsKey(key))
+                        dictionary[key] = value;
+            });
+        }
+
+        internal static void LoadProfile(string path) =>
+            LoadJSON(Dictionary.sliderSettings, path, AimSettings.ApplyProfile);
+
+        internal static void LoadJSON(IReadOnlyDictionary<string, dynamic> dictionary, string path,
+            Action<IReadOnlyDictionary<string, dynamic>> apply)
+        {
             try
             {
                 // Ensure the directory exists before checking for the file
@@ -74,23 +89,20 @@ namespace Class
                 if (!File.Exists(path))
                 {
                     WriteJSON(dictionary, path);
+                    apply(new Dictionary<string, dynamic>());
                     return;
                 }
 
                 var configuration = JsonConvert.DeserializeObject<Dictionary<string, dynamic>>(File.ReadAllText(path));
                 if (configuration == null) return;
 
-                foreach (var (key, value) in configuration)
+                try
                 {
-                    if (dictionary.ContainsKey(key))
-                    {
-                        dictionary[key] = key == "Movement Path" && (Equals(value, "Adaptive") || Equals(value, "Precision") || Equals(value, "Smooth Acceleration"))
-                            ? "Cubic Bezier" : value;
-                    }
-                    else if (!strict)
-                    {
-                        dictionary.Add(key, value);
-                    }
+                    apply(configuration);
+                }
+                catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
+                {
+                    LogManager.Log(LogManager.LogLevel.Warning, $"Invalid setting in {path}: {ex.Message}", true);
                 }
             }
             catch (Exception ex)
