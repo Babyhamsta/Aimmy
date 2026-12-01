@@ -232,6 +232,7 @@ namespace Aimmy2
                     }
                     catch (Exception ex)
                     {
+                        System.Diagnostics.Trace.TraceWarning($"{nameof(MainWindow)}: {ex}");
                     }
                 }
             }
@@ -330,6 +331,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(MainWindow)}: {ex}");
             }
         }
 
@@ -352,6 +354,7 @@ namespace Aimmy2
                 }
                 catch (Exception ex)
                 {
+                    System.Diagnostics.Trace.TraceWarning($"{nameof(MainWindow)}: {ex}");
                 }
             }
         }
@@ -580,14 +583,12 @@ namespace Aimmy2
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (_fileManager?.IsValueCreated == true)
-            {
-                fileManager.InQuittingState = true;
-            }
+            FileManager.ModelLoaded -= OnModelLoaded;
+            if (_fileManager?.IsValueCreated == true) fileManager.Dispose();
+            if (_bindingManager.IsValueCreated) bindingManager.StopListening();
 
             DisableAllFeatures();
             CloseWindows();
-            CleanupDrivers();
 
             // Dispose menu controls to save their states
             if (_menuControls["AimMenu"] is AimMenuControl aimMenu)
@@ -598,6 +599,7 @@ namespace Aimmy2
 
             SaveAllConfigurations();
             FileManager.AIManager?.Dispose();
+            CleanupDrivers();
 
             // Clean up display manager
             DisplayManager.Dispose();
@@ -848,24 +850,23 @@ namespace Aimmy2
 
         private void HandleKeybindPressed(string bindingId)
         {
-            var handlers = new Dictionary<string, Action>
+            switch (bindingId)
             {
-                ["Model Switch Keybind"] = HandleModelSwitch,
-                ["Dynamic FOV Keybind"] = () => ApplyDynamicFOV(true),
-                ["Emergency Stop Keybind"] = HandleEmergencyStop
-            };
-
-            handlers.GetValueOrDefault(bindingId)?.Invoke();
+                case "Model Switch Keybind":
+                    HandleModelSwitch();
+                    break;
+                case "Dynamic FOV Keybind":
+                    ApplyDynamicFOV(true);
+                    break;
+                case "Emergency Stop Keybind":
+                    HandleEmergencyStop();
+                    break;
+            }
         }
 
         private void HandleKeybindReleased(string bindingId)
         {
-            var handlers = new Dictionary<string, Action>
-            {
-                ["Dynamic FOV Keybind"] = () => ApplyDynamicFOV(false)
-            };
-
-            handlers.GetValueOrDefault(bindingId)?.Invoke();
+            if (bindingId == "Dynamic FOV Keybind") ApplyDynamicFOV(false);
         }
 
         private void HandleModelSwitch()
@@ -917,8 +918,8 @@ namespace Aimmy2
             for (int i = 0; i < features.Length; i++)
             {
                 AimSettings.SetToggle(features[i], false);
-                if (toggles[i] != null)
-                    UpdateToggleUI(toggles[i], false);
+                if (toggles[i] is { } toggle)
+                    UpdateToggleUI(toggle, false);
             }
             LogManager.Log(LogManager.LogLevel.Info, "[Emergency Stop Keybind] Disabled all AI features.", true);
         }

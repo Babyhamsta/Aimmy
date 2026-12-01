@@ -8,7 +8,7 @@ using System.Windows.Controls;
 
 namespace Other
 {
-    internal class FileManager
+    internal class FileManager : IDisposable
     {
         public FileSystemWatcher? ModelFileWatcher;
         public FileSystemWatcher? ConfigFileWatcher;
@@ -19,7 +19,7 @@ namespace Other
         private ListBox ConfigListBox;
         private Label SelectedConfigNotifier;
 
-        public bool InQuittingState = false;
+        public volatile bool InQuittingState;
 
         //private DetectedPlayerWindow DetectedPlayerOverlay;
         //private FOV FOVWindow;
@@ -39,10 +39,18 @@ namespace Other
             ModelListBox.SelectionChanged += ModelListBox_SelectionChanged;
             ConfigListBox.SelectionChanged += ConfigListBox_SelectionChanged;
 
-            CheckForRequiredFolders();
-            InitializeFileWatchers();
-            LoadModelsIntoListBox(null, null);
-            LoadConfigsIntoListBox(null, null);
+            try
+            {
+                CheckForRequiredFolders();
+                InitializeFileWatchers();
+                LoadModelsIntoListBox(null, null);
+                LoadConfigsIntoListBox(null, null);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         private void CheckForRequiredFolders()
@@ -242,18 +250,40 @@ namespace Other
 
         public void InitializeFileWatchers()
         {
-            ModelFileWatcher = new FileSystemWatcher();
-            ConfigFileWatcher = new FileSystemWatcher();
-
-            InitializeWatcher(ref ModelFileWatcher, "bin/models", "*.onnx");
-            InitializeWatcher(ref ConfigFileWatcher, "bin/configs", "*.cfg");
+            var models = new FileSystemWatcher();
+            var configs = new FileSystemWatcher();
+            try
+            {
+                InitializeWatcher(models, "bin/models", "*.onnx");
+                InitializeWatcher(configs, "bin/configs", "*.cfg");
+            }
+            catch
+            {
+                models.Dispose();
+                configs.Dispose();
+                throw;
+            }
+            ModelFileWatcher?.Dispose();
+            ConfigFileWatcher?.Dispose();
+            ModelFileWatcher = models;
+            ConfigFileWatcher = configs;
         }
 
-        private void InitializeWatcher(ref FileSystemWatcher watcher, string path, string filter)
+        public void Dispose()
+        {
+            InQuittingState = true;
+            ModelListBox.SelectionChanged -= ModelListBox_SelectionChanged;
+            ConfigListBox.SelectionChanged -= ConfigListBox_SelectionChanged;
+            ModelFileWatcher?.Dispose();
+            ConfigFileWatcher?.Dispose();
+            ModelFileWatcher = null;
+            ConfigFileWatcher = null;
+        }
+
+        private void InitializeWatcher(FileSystemWatcher watcher, string path, string filter)
         {
             watcher.Path = path;
             watcher.Filter = filter;
-            watcher.EnableRaisingEvents = true;
 
             if (filter == "*.onnx")
             {
@@ -269,6 +299,7 @@ namespace Other
                 watcher.Deleted += LoadConfigsIntoListBox;
                 watcher.Renamed += LoadConfigsIntoListBox;
             }
+            watcher.EnableRaisingEvents = true;
         }
 
         public void LoadModelsIntoListBox(object? sender, FileSystemEventArgs? e)
@@ -277,6 +308,7 @@ namespace Other
             {
                 Application.Current.Dispatcher.Invoke(() =>
                 {
+                    if (InQuittingState) return;
                     string[] onnxFiles = Directory.GetFiles("bin/models", "*.onnx");
                     ModelListBox.Items.Clear();
 
@@ -301,6 +333,7 @@ namespace Other
             {
                 Application.Current.Dispatcher.Invoke(() =>
                 {
+                    if (InQuittingState) return;
                     string[] configFiles = Directory.GetFiles("bin/configs", "*.cfg");
                     ConfigListBox.Items.Clear();
 
@@ -324,7 +357,7 @@ namespace Other
         {
             try
             {
-                GithubManager githubManager = new();
+                using GithubManager githubManager = new();
 
                 var files = await githubManager.FetchGithubFilesAsync(repoLink);
 
@@ -338,7 +371,6 @@ namespace Other
                     }
                 }
 
-                githubManager.Dispose();
 
                 return allFiles;
             }

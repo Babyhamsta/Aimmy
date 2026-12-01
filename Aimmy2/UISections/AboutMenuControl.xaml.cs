@@ -157,7 +157,7 @@ namespace Aimmy2.Controls
             try
             {
                 var imageUrl = $"https://github.com/{username}.png?size=96";
-                var response = await _httpClient.GetAsync(imageUrl);
+                using var response = await _httpClient.GetAsync(imageUrl);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -280,11 +280,13 @@ namespace Aimmy2.Controls
         {
             try
             {
-                var updateManager = new UpdateManager();
+                using var updateManager = new UpdateManager();
                 await updateManager.CheckForUpdate(AboutDesc.Content?.ToString() ?? "");
-                updateManager.Dispose();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LogManager.Log(LogManager.LogLevel.Warning, $"Update check failed: {ex.Message}", true);
+            }
         }
 
         private void GitHubButton_Click(object sender, RoutedEventArgs e)

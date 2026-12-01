@@ -9,7 +9,7 @@ namespace UISections
     {
         //--
         public Color SelectedColor { get; private set; }
-        public event Action<Color> ColorChanged;
+        public event Action<Color>? ColorChanged;
         //--
         private Color ThemeGradientColor => ThemeManager.ThemeColorDark;
         private double currentGradientAngle = 0;
@@ -53,7 +53,7 @@ namespace UISections
         }
 
 
-        private void OnThemeChanged(object sender, Color newColor)
+        private void OnThemeChanged(object? sender, Color newColor)
         {
             Dispatcher.Invoke(UpdateThemeColors);
         }
@@ -65,60 +65,9 @@ namespace UISections
 
         private void ColorWheelControl_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            double hue = GetPrivateField<double>("_currentHue");
-            double saturation = GetPrivateField<double>("_currentSaturation");
-            double brightness = GetPrivateField<double>("_brightness");
-
-            SelectedColor = HsvToRgb(hue, saturation, brightness);
+            SelectedColor = ColorWheelControl.GetSelectionColor();
             ColorChanged?.Invoke(SelectedColor);
-            ColorWheelControl.MouseMove += (s, e) =>
-            {
-                if (e.LeftButton == MouseButtonState.Pressed)
-                {
-                    SelectedColor = ColorWheelControl.GetCurrentPreviewColor();
-                    ColorChanged?.Invoke(SelectedColor);
-                }
-            };
-
-            ColorWheelControl.BrightnessSlider.ValueChanged += (s, e) =>
-            {
-                SelectedColor = ColorWheelControl.GetCurrentPreviewColor();
-                ColorChanged?.Invoke(SelectedColor);
-            };
-
         }
-
-
-        private T GetPrivateField<T>(string fieldName)
-        {
-            var field = ColorWheelControl.GetType().GetField(fieldName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (field != null)
-                return (T)field.GetValue(ColorWheelControl);
-            return default;
-        }
-        private Color HsvToRgb(double hue, double saturation, double value)
-        {
-            int hi = (int)(hue / 60) % 6;
-            double f = hue / 60 - Math.Floor(hue / 60);
-
-            value = value * 255;
-            byte v = (byte)value;
-            byte p = (byte)(value * (1 - saturation));
-            byte q = (byte)(value * (1 - f * saturation));
-            byte t = (byte)(value * (1 - (1 - f) * saturation));
-
-            return hi switch
-            {
-                0 => Color.FromRgb(v, t, p),
-                1 => Color.FromRgb(q, v, p),
-                2 => Color.FromRgb(p, v, t),
-                3 => Color.FromRgb(p, q, v),
-                4 => Color.FromRgb(t, p, v),
-                _ => Color.FromRgb(v, p, q),
-            };
-        }
-
-
 
         private void Exit_Click(object sender, RoutedEventArgs e)
         {

@@ -711,15 +711,17 @@ namespace Aimmy2.AILogic
                     "root\\CIMV2",
                     "SELECT Name, UtilizationPercentage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine");
 
-                foreach (ManagementObject engine in searcher.Get().Cast<ManagementObject>())
+                using var engines = searcher.Get();
+                foreach (ManagementObject engine in engines)
                 {
-                    string name = Convert.ToString(engine["Name"], CultureInfo.InvariantCulture) ?? string.Empty;
+                    using var ownedEngine = engine;
+                    string name = Convert.ToString(ownedEngine["Name"], CultureInfo.InvariantCulture) ?? string.Empty;
                     Match match = ProcessIdRegex.Match(name);
                     if (!match.Success || !int.TryParse(match.Groups[1].Value, out int pid) || pid != _process.Id)
                         continue;
 
                     foundCurrentProcessEngine = true;
-                    utilization += Convert.ToDouble(engine["UtilizationPercentage"], CultureInfo.InvariantCulture);
+                    utilization += Convert.ToDouble(ownedEngine["UtilizationPercentage"], CultureInfo.InvariantCulture);
                 }
 
                 if (foundCurrentProcessEngine)

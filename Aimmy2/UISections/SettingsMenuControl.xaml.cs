@@ -319,8 +319,8 @@ namespace Aimmy2.Controls
             uiManager.ThemeColorWheel = new AColorWheel();
 
             //--
-            var arrowButton = uiManager.ThemeColorWheel.FindName("ArrowButton") as Button;
-            arrowButton.Visibility = Visibility.Visible;
+            if (uiManager.ThemeColorWheel.FindName("ArrowButton") is Button arrowButton)
+                arrowButton.Visibility = Visibility.Visible;
             //--
 
             // Insert before separator
@@ -343,6 +343,7 @@ namespace Aimmy2.Controls
                 }
                 catch (Exception ex)
                 {
+                    System.Diagnostics.Trace.TraceWarning($"{nameof(SettingsMenuControl)}: {ex}");
                 }
             });
         }
@@ -459,6 +460,7 @@ namespace Aimmy2.Controls
         {
             DisplayManager.DisplayChanged -= OnDisplayChanged;
             AIManager.ClassesUpdated -= OnClassesChanged;
+            AIManager.DynamicModelStatusChanged -= OnDynamicModelStatusChanged;
             _mainWindow?.uiManager.DisplaySelector?.Dispose();
 
             // Save minimize states before disposing

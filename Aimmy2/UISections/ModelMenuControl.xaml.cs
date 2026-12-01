@@ -170,11 +170,11 @@ namespace Aimmy2.Controls
 
         private void OpenFolderB_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button clickedButton && clickedButton.Tag != null)
+            if (sender is Button clickedButton && clickedButton.Tag?.ToString() is string folder)
             {
                 try
                 {
-                    var path = Path.Combine(Directory.GetCurrentDirectory(), "bin", clickedButton.Tag.ToString());
+                    var path = Path.Combine(Directory.GetCurrentDirectory(), "bin", folder);
                     if (Directory.Exists(path))
                     {
                         Process.Start("explorer.exe", path);

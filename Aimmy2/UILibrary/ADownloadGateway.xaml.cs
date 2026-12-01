@@ -55,7 +55,7 @@ namespace Aimmy2.UILibrary
 
         private static async Task<bool> DownloadFileAsync(Uri uri, string path, string name)
         {
-            var response = await httpClient.GetAsync(uri);
+            using var response = await httpClient.GetAsync(uri);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -66,7 +66,8 @@ namespace Aimmy2.UILibrary
             var content = await response.Content.ReadAsByteArrayAsync();
             var filePath = Path.Combine("bin", path, name);
 
-            Directory.CreateDirectory(Path.GetDirectoryName(filePath)); // just in case
+            if (Path.GetDirectoryName(filePath) is { Length: > 0 } directory)
+                Directory.CreateDirectory(directory);
             await File.WriteAllBytesAsync(filePath, content);
             return true;
         }

@@ -28,17 +28,15 @@ namespace Aimmy2.UILibrary
                 ToolTip = tt;
             }
 
-            // Subscribe to theme change events
-            ThemeManager.ThemeChanged += OnThemeChanged;
-
-            // Update theme on load
-            this.Loaded += (s, e) => RefreshThemeColors();
-
-            // Cleanup on unload
-            this.Unloaded += (s, e) => ThemeManager.ThemeChanged -= OnThemeChanged;
+            Loaded += (s, e) =>
+            {
+                ThemeManager.ThemeChanged += OnThemeChanged;
+                RefreshThemeColors();
+            };
+            Unloaded += (s, e) => ThemeManager.ThemeChanged -= OnThemeChanged;
         }
 
-        private void OnThemeChanged(object sender, Color newThemeColor)
+        private void OnThemeChanged(object? sender, Color newThemeColor)
         {
             Application.Current.Dispatcher.BeginInvoke(() => RefreshThemeColors());
         }

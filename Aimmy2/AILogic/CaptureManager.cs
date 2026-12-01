@@ -1,15 +1,15 @@
+using Aimmy2.AILogic;
+using Aimmy2.Class;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Win32.SafeHandles;
-using Aimmy2.Class;
-using Aimmy2.AILogic;
 using Other;
 using SharpGen.Runtime;
 using System.Diagnostics;
-using System.Drawing;
 using System.Drawing.Imaging;
-using Vortice.Direct3D;
-using Vortice.Direct3D11;
+using System.Drawing;
 using Vortice.DXGI;
+using Vortice.Direct3D11;
+using Vortice.Direct3D;
 using Vortice.Mathematics;
 using LogLevel = Other.LogManager.LogLevel;
 
@@ -32,14 +32,6 @@ namespace AILogic
         private IDXGIOutputDuplication? _deskDuplication;
         private ID3D11Texture2D? _stagingTex;
         internal Vortice.Luid? AdapterLuid { get; private set; }
-        private ID3D11Device5? _device5;
-        private ID3D11DeviceContext4? _context4;
-        private ID3D11Texture2D? _sharedTexture;
-        private ID3D11Fence? _sharedFence;
-        private DirectMlGpuContext? _boundContext;
-        private int _sharedSize;
-        private ulong _sharedFenceValue;
-        internal string? GpuCaptureFailure { get; private set; }
 
         // Frame caching for DirectX
         private Rectangle _cachedFrameBounds;
@@ -211,6 +203,17 @@ namespace AILogic
             _currentCaptureMethod = "DirectX";
         }
 
+        #region GPU capture
+
+        private ID3D11Device5? _device5;
+        private ID3D11DeviceContext4? _context4;
+        private ID3D11Texture2D? _sharedTexture;
+        private ID3D11Fence? _sharedFence;
+        private DirectMlGpuContext? _boundContext;
+        private int _sharedSize;
+        private ulong _sharedFenceValue;
+        internal string? GpuCaptureFailure { get; private set; }
+
         private void BindGpuCapture(DirectMlGpuContext context, int size)
         {
             if (AdapterLuid != context.AdapterLuid)
@@ -231,7 +234,8 @@ namespace AILogic
             using var dxgiTexture = _sharedTexture.QueryInterface<IDXGIResource1>();
             using var textureHandle = new SafeFileHandle(dxgiTexture.CreateSharedHandle(null,
                 Vortice.DXGI.SharedResourceFlags.Read | Vortice.DXGI.SharedResourceFlags.Write, null), true);
-            using var fenceHandle = new SafeFileHandle(_sharedFence.CreateSharedHandle(null, null), true);
+            // An unnamed fence handle uses a null Win32 name.
+            using var fenceHandle = new SafeFileHandle(_sharedFence.CreateSharedHandle(null, null!), true);
             context.BindSharedResources(textureHandle.DangerousGetHandle(), fenceHandle.DangerousGetHandle());
             _boundContext = context;
             _sharedSize = size;
@@ -269,11 +273,12 @@ namespace AILogic
                 }
 
                 long capturedAt = Stopwatch.GetTimestamp();
-                ulong copyDone = checked(_sharedFenceValue + 1);
+                ulong copyDone;
                 try
                 {
                     using (desktopResource)
                     {
+                        copyDone = checked(_sharedFenceValue + 1);
                         if (frameInfo.LastPresentTime == 0 && frameInfo.LastMouseUpdateTime != 0) return false;
                         using var screen = desktopResource.QueryInterface<ID3D11Texture2D>();
                         var box = new Box(visible.Left - display.Left, visible.Top - display.Top, 0,
@@ -321,6 +326,10 @@ namespace AILogic
                 _sharedFenceValue = 0;
             }
         }
+
+        #endregion GPU capture
+
+        #region DirectX readback
 
         [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(directXBitmap), nameof(_stagingTex))]
         private void EnsureReadbackBuffers(int width, int height)
@@ -633,15 +642,13 @@ namespace AILogic
             }
         }
 
-        #region Frame Caching
-
         private bool HasCachedFrame(Rectangle detectionBox, bool allowStaleCache)
         {
             // Only the performance helper may repeat a frame to measure inference throughput.
             return allowStaleCache && directXBitmap != null && detectionBox == _cachedFrameBounds;
         }
 
-        #endregion Frame Caching
+        #endregion DirectX readback
 
         #endregion DirectX
 
@@ -656,8 +663,9 @@ namespace AILogic
 
             if (screenCaptureBitmap == null || screenCaptureBitmap.Width != detectionBox.Width || screenCaptureBitmap.Height != detectionBox.Height)
             {
+                var replacement = new Bitmap(detectionBox.Width, detectionBox.Height, PixelFormat.Format32bppArgb);
                 screenCaptureBitmap?.Dispose();
-                screenCaptureBitmap = new Bitmap(detectionBox.Width, detectionBox.Height, PixelFormat.Format32bppArgb);
+                screenCaptureBitmap = replacement;
             }
 
             try
@@ -676,8 +684,7 @@ namespace AILogic
                         int height = screenCaptureBitmap.Height / 2;
                         int startY = screenCaptureBitmap.Height - height;
 
-                        using var brush = new SolidBrush(System.Drawing.Color.Black);
-                        g.FillRectangle(brush, 0, startY, width, height);
+                        g.FillRectangle(Brushes.Black, 0, startY, width, height);
                     }
                 }
 
@@ -766,16 +773,6 @@ namespace AILogic
                 {
                     AdapterLuid = null;
                     ReleaseGpuCapture();
-                    // Try to release any pending frame
-                    if (_deskDuplication != null)
-                    {
-                        try
-                        {
-                            _deskDuplication.ReleaseFrame();
-                        }
-                        catch { }
-                    }
-
                     _deskDuplication?.Dispose();
                     _stagingTex?.Dispose();
                     _eventDevice?.Dispose();
@@ -790,9 +787,6 @@ namespace AILogic
                     _dxDevice = null;
                     directXBitmap = null;
                     _cachedFrameBounds = Rectangle.Empty;
-
-                    // Small delay to ensure resources are fully released
-                    //System.Threading.Thread.Sleep(50);
                 }
                 catch (Exception ex)
                 {

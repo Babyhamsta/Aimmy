@@ -460,6 +460,8 @@ namespace Aimmy2.UILibrary
 
         #endregion
         //--
+        internal Color GetSelectionColor() => HsvToRgb(_currentHue, _currentSaturation, _brightness);
+
         public Color GetCurrentPreviewColor()
         {
             if (ColorPreview.Fill is SolidColorBrush brush)
@@ -507,7 +509,7 @@ namespace Aimmy2.UILibrary
                 if (files?.Length > 0)
                 {
                     string filePath = files[0];
-                    string extension = System.IO.Path.GetExtension(filePath)?.ToLowerInvariant();
+                    string extension = System.IO.Path.GetExtension(filePath).ToLowerInvariant();
 
                     // Only allow image formats
                     if (extension == ".png" || extension == ".jpg" || extension == ".jpeg")

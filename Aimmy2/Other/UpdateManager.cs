@@ -6,7 +6,7 @@ using System.Net.Http;
 
 namespace Other
 {
-    internal class UpdateManager
+    internal class UpdateManager : IDisposable
     {
         private readonly HttpClient client;
 
@@ -29,7 +29,7 @@ namespace Other
 
                 return current.CompareTo(latest);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
 
                 // Fallback to string comparison if parsing fails
@@ -39,7 +39,7 @@ namespace Other
 
         public async Task CheckForUpdate(string currentVersion)
         {
-            GithubManager githubManager = new();
+            using GithubManager githubManager = new();
             var (latestVersion, latestZipUrl) = await githubManager.GetLatestReleaseInfo("Babyhamsta", "Aimmy");
 
             if (string.IsNullOrEmpty(latestVersion) || string.IsNullOrEmpty(latestZipUrl))
@@ -64,7 +64,6 @@ namespace Other
 
             // Only update if latest version is newer
             LogManager.Log(LogManager.LogLevel.Info, $"A new version is available: {latestVersion}. Current version: {currentVersion}.", true);
-            githubManager.Dispose();
             await DoUpdate(latestZipUrl);
         }
 
@@ -74,18 +73,12 @@ namespace Other
             string envTempPath = Path.GetTempPath();
             string localZipPath = Path.Combine(envTempPath, "AimmyUpdate.zip");
 
-            var response = await client.GetAsync(new Uri(latestZipUrl), HttpCompletionOption.ResponseHeadersRead);
+            using var response = await client.GetAsync(new Uri(latestZipUrl), HttpCompletionOption.ResponseHeadersRead);
 
+            response.EnsureSuccessStatusCode();
             using var stream = await response.Content.ReadAsStreamAsync();
-            using var fileStream = new FileStream(localZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-            await stream.CopyToAsync(fileStream);
-
-            // Extract update to %temp%
             string extractPath = Path.Combine(envTempPath, "AimmyUpdate");
-            await Task.Run(() => // Run extraction in a separate task
-            {
-                ZipFile.ExtractToDirectory(localZipPath, extractPath, true);
-            });
+            await SaveAndExtractArchiveAsync(stream, localZipPath, extractPath);
 
             // Create a batch script to move the files and restart Aimmy
             string? mainAppPath = Environment.ProcessPath;
@@ -108,6 +101,15 @@ namespace Other
 
             Process.Start(batchScriptPath);
             Environment.Exit(0);
+        }
+
+        internal static async Task SaveAndExtractArchiveAsync(Stream content, string zipPath, string extractPath)
+        {
+            using (var file = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true))
+            {
+                await content.CopyToAsync(file);
+            }
+            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, extractPath, true));
         }
 
         public void Dispose()

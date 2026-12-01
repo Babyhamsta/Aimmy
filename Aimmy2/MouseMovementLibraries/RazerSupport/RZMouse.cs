@@ -96,15 +96,20 @@ namespace MouseMovementLibraries.RazerSupport
         {
             Razer_HID.Clear();
             using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PnPEntity WHERE Manufacturer LIKE 'Razer%'");
-            var devices = searcher.Get().Cast<ManagementBaseObject>();
-
-            Razer_HID.AddRange(devices.Select(d => d["DeviceID"]?.ToString() ?? string.Empty));
+            using var devices = searcher.Get();
+            foreach (var device in devices)
+            {
+                using (device)
+                    Razer_HID.Add(device["DeviceID"]?.ToString() ?? string.Empty);
+            }
             return Razer_HID.Count > 0;
         }
 
         private static async Task<bool> EnsureRazerSynapseInstalled()
         {
-            if (Process.GetProcessesByName("RazerAppEngine").Any())
+            var processes = Process.GetProcessesByName("RazerAppEngine");
+            foreach (var process in processes) process.Dispose();
+            if (processes.Length != 0)
                 return true;
 
             var response = MessageBox.Show("Razer Synapse is not running. Do you have it installed?",
@@ -132,9 +137,10 @@ namespace MouseMovementLibraries.RazerSupport
 
         private static bool IsRazerSynapseInstalled()
         {
-            return Directory.Exists(@"C:\Program Files\Razer") ||
-                   Directory.Exists(@"C:\Program Files (x86)\Razer") ||
-                   Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Razer") != null;
+            if (Directory.Exists(@"C:\Program Files\Razer") ||
+                   Directory.Exists(@"C:\Program Files (x86)\Razer")) return true;
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Razer");
+            return key != null;
         }
 
         private static async Task DownloadAndInstallRazerSynapse()
@@ -142,7 +148,7 @@ namespace MouseMovementLibraries.RazerSupport
             try
             {
                 using HttpClient client = new();
-                var response = await client.GetAsync("https://rzr.to/synapse-new-pc-download-beta");
+                using var response = await client.GetAsync("https://rzr.to/synapse-new-pc-download-beta");
                 if (!response.IsSuccessStatusCode)
                 {
                     new NoticeBar("Failed to download Razer Synapse installer.", 4000).Show();
@@ -271,7 +277,7 @@ namespace MouseMovementLibraries.RazerSupport
                 new NoticeBar("rzctl.dll is missing, attempting to download rzctl.dll.", 4000).Show();
 
                 using HttpClient client = new();
-                var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
                 if (!response.IsSuccessStatusCode)
                 {
                     new NoticeBar("Failed to download rzctl.dll from the given URL.", 4000).Show();

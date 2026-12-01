@@ -70,6 +70,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(App)}: {ex}");
                 // Log error and use default color
                 ThemeManager.SetThemeColor("#FF722ED1");
             }

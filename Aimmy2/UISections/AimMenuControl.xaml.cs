@@ -17,8 +17,8 @@ namespace Aimmy2.Controls
     public partial class AimMenuControl : UserControl
     {
         //--
-        UISections.ColorPicker colorPickerInstance = null;
-        UISections.ColorPicker fovColorPickerInstance = null;
+        private UISections.ColorPicker? colorPickerInstance;
+        private UISections.ColorPicker? fovColorPickerInstance;
         //--
         private MainWindow? _mainWindow;
         private bool _isInitialized;
@@ -186,7 +186,8 @@ namespace Aimmy2.Controls
                             else
                             {
                                 AimSettings.SetToggle("Aim Assist", true);
-                                _mainWindow.UpdateToggleUI(uiManager.T_AimAligner, true);
+                                if (uiManager.T_AimAligner is { } aimToggle)
+                                    _mainWindow.UpdateToggleUI(aimToggle, true);
                             }
                         }
                     };
@@ -655,6 +656,7 @@ namespace Aimmy2.Controls
 
         public void Dispose()
         {
+            AIManager.ImageSizeUpdated -= OnImageSizeChanged;
             // Save minimize states before disposing
             SaveMinimizeStatesToGlobal();
         }

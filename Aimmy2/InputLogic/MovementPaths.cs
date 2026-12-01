@@ -62,8 +62,9 @@ namespace InputLogic
 
         private static PointF Exponential(PointF start, PointF end, double t, double exponent = 2.0)
         {
-            double x = start.X + (end.X - start.X) * Math.Pow(t, exponent);
-            double y = start.Y + (end.Y - start.Y) * Math.Pow(t, exponent);
+            double progress = Math.Pow(t, exponent);
+            double x = start.X + (end.X - start.X) * progress;
+            double y = start.Y + (end.Y - start.Y) * progress;
             return new PointF((float)x, (float)y);
         }
 
@@ -111,11 +112,13 @@ namespace InputLogic
 
         private static double Noise(double x, double y)
         {
-            int X = (int)Math.Floor(x) & 255;
-            int Y = (int)Math.Floor(y) & 255;
+            double floorX = Math.Floor(x);
+            double floorY = Math.Floor(y);
+            int X = (int)floorX & 255;
+            int Y = (int)floorY & 255;
 
-            x -= Math.Floor(x);
-            y -= Math.Floor(y);
+            x -= floorX;
+            y -= floorY;
 
             double u = Fade(x);
             double v = Fade(y);

@@ -42,14 +42,23 @@ namespace Other
         {
             try
             {
-                Process? process = Process.GetProcessesByName("lghub").FirstOrDefault(); //gets the first process named "lghub"
-                if (process == null)
+                var processes = Process.GetProcessesByName("lghub");
+                if (processes.Length == 0)
                 {
                     ShowLGHubNotRunningMessage();
                     return false;
                 }
 
-                string ghubfilepath = process.MainModule.FileName;
+                string? ghubfilepath;
+                try
+                {
+                    using var module = processes[0].MainModule;
+                    ghubfilepath = module?.FileName;
+                }
+                finally
+                {
+                    foreach (var process in processes) process.Dispose();
+                }
                 if (ghubfilepath == null)
                 {
                     LogManager.Log(LogManager.LogLevel.Error, "An error occurred. Run as admin and try again.", true);
@@ -58,7 +67,7 @@ namespace Other
 
                 FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(ghubfilepath);
 
-                if (!versionInfo.ProductVersion.Contains("2021"))
+                if (versionInfo.ProductVersion?.Contains("2021") != true)
                 {
                     ShowLGHubImproperInstallMessage();
                     return false;

@@ -34,7 +34,7 @@ namespace Visuality
             ThemeManager.ThemeChanged += OnThemeChanged;
         }
 
-        private void OnThemeChanged(object sender, System.Windows.Media.Color newColor)
+        private void OnThemeChanged(object? sender, System.Windows.Media.Color newColor)
         {
             Dispatcher.Invoke(() =>
             {
@@ -101,13 +101,13 @@ namespace Visuality
 
         private async void DownloadFile(object sender, RoutedEventArgs e)
         {
-            if (sender is Button clickedButton)
+            if (sender is Button clickedButton && clickedButton.Tag?.ToString() is string url)
             {
                 LogManager.Log(LogManager.LogLevel.Info, "Attempting to download LG Hub.", true);
 
                 using HttpClient httpClient = new();
 
-                var response = await httpClient.GetAsync(new Uri(clickedButton.Tag.ToString()));
+                using var response = await httpClient.GetAsync(new Uri(url));
                 if (response.IsSuccessStatusCode)
                 {
                     var content = await response.Content.ReadAsByteArrayAsync();

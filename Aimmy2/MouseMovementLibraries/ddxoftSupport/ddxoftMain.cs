@@ -20,7 +20,7 @@ namespace MouseMovementLibraries.ddxoftSupport
 
                 using HttpClient httpClient = new();
 
-                var response = await httpClient.GetAsync(new Uri(ddxoftUri));
+                using var response = await httpClient.GetAsync(new Uri(ddxoftUri));
                 if (response.IsSuccessStatusCode)
                 {
                     var content = await response.Content.ReadAsByteArrayAsync();
@@ -38,7 +38,8 @@ namespace MouseMovementLibraries.ddxoftSupport
         {
             try
             {
-                if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator) == false)
+                using var identity = WindowsIdentity.GetCurrent();
+                if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator) == false)
                 {
                     MessageBox.Show("The ddxoft Virtual Input Driver requires Aimmy to be run as an administrator, please close Aimmy and run it as administrator to use this movement method.", "Aimmy");
                     return false;

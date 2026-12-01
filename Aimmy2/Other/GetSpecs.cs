@@ -16,10 +16,12 @@ namespace Aimmy2.Class
                 {
                     return GetActiveGpuName();
                 }
-                ManagementObjectSearcher SpecsSearch = new("root\\CIMV2", "SELECT * FROM " + HardwareClass);
-                foreach (ManagementObject MJ in SpecsSearch.Get().Cast<ManagementObject>())
+                using ManagementObjectSearcher searcher = new("root\\CIMV2", "SELECT * FROM " + HardwareClass);
+                using var results = searcher.Get();
+                foreach (ManagementObject item in results)
                 {
-                    return Convert.ToString(MJ[Syntax])?.Trim();
+                    using (item)
+                        return Convert.ToString(item[Syntax])?.Trim();
                 }
                 return "Not Found";
             }
@@ -37,7 +39,8 @@ namespace Aimmy2.Class
 
                 for (uint i = 0; factory.EnumAdapters1(i, out IDXGIAdapter1 adapter).Success; i++)
                 {
-                    AdapterDescription1 desc = adapter.Description1;
+                    using var ownedAdapter = adapter;
+                    AdapterDescription1 desc = ownedAdapter.Description1;
                     if ((desc.Flags & AdapterFlags.Software) == 0)
                     {
                         return desc.Description.Trim();
@@ -54,41 +57,3 @@ namespace Aimmy2.Class
         }
     }
 }
-
-/*
-We can try this to fix the issue for users in different languages
-public static string? GetSpecification(string HardwareClass, string Syntax)
-{
-    try
-    {
-        if (HardwareClass == "Win32_VideoController" && Syntax == "Name")
-        {
-            return GetActiveGpuName();
-        }
-        ManagementObjectSearcher SpecsSearch = new($"SELECT * FROM {HardwareClass}");
-        foreach (ManagementObject MJ in SpecsSearch.Get().Cast<ManagementObject>())
-        {
-            try
-            {
-                return Convert.ToString(MJ[Syntax])?.Trim();
-            }
-            catch (ManagementException)
-            {
-                foreach (var prop in MJ.Properties)
-                {
-                    if (string.Equals(prop.Name, Syntax, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return Convert.ToString(prop.Value)?.Trim();
-                    }
-                }
-            }
-        }
-        return "Not Found";
-    }
-    catch (Exception e)
-    {
-        new NoticeBar(e.Message, 10000).Show();
-        return "Not Found";
-    }
-}
-*/

@@ -254,6 +254,7 @@ namespace Aimmy2.Class
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(DisplayManager)}: {ex}");
             }
 
             try
@@ -268,6 +269,7 @@ namespace Aimmy2.Class
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(DisplayManager)}: {ex}");
             }
         }
 

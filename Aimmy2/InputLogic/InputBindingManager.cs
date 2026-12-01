@@ -58,17 +58,18 @@ namespace InputLogic
 
         private void GlobalHookKeyDown(object sender, KeyEventArgs e)
         {
+            string keyCode = e.KeyCode.ToString();
             if (settingBindingId != null)
             {
-                bindings[settingBindingId] = e.KeyCode.ToString();
-                OnBindingSet?.Invoke(settingBindingId, e.KeyCode.ToString());
+                bindings[settingBindingId] = keyCode;
+                OnBindingSet?.Invoke(settingBindingId, keyCode);
                 settingBindingId = null;
             }
             else
             {
                 foreach (var binding in bindings)
                 {
-                    if (binding.Value == e.KeyCode.ToString())
+                    if (binding.Value == keyCode)
                     {
                         isHolding[binding.Key] = true;
                         OnBindingPressed?.Invoke(binding.Key);
@@ -79,17 +80,18 @@ namespace InputLogic
 
         private void GlobalHookMouseDown(object sender, MouseEventArgs e)
         {
+            string keyCode = e.Button.ToString();
             if (settingBindingId != null)
             {
-                bindings[settingBindingId] = e.Button.ToString();
-                OnBindingSet?.Invoke(settingBindingId, e.Button.ToString());
+                bindings[settingBindingId] = keyCode;
+                OnBindingSet?.Invoke(settingBindingId, keyCode);
                 settingBindingId = null;
             }
             else
             {
                 foreach (var binding in bindings)
                 {
-                    if (binding.Value == e.Button.ToString())
+                    if (binding.Value == keyCode)
                     {
                         isHolding[binding.Key] = true;
                         OnBindingPressed?.Invoke(binding.Key);
@@ -100,9 +102,10 @@ namespace InputLogic
 
         private void GlobalHookKeyUp(object sender, KeyEventArgs e)
         {
+            string keyCode = e.KeyCode.ToString();
             foreach (var binding in bindings)
             {
-                if (binding.Value == e.KeyCode.ToString())
+                if (binding.Value == keyCode)
                 {
                     Release(binding.Key);
                 }
@@ -111,9 +114,10 @@ namespace InputLogic
 
         private void GlobalHookMouseUp(object sender, MouseEventArgs e)
         {
+            string keyCode = e.Button.ToString();
             foreach (var binding in bindings)
             {
-                if (binding.Value == e.Button.ToString())
+                if (binding.Value == keyCode)
                 {
                     Release(binding.Key);
                 }

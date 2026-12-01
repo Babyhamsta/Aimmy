@@ -65,6 +65,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(StartupWindow)}: {ex}");
                 ShowMainWindowDirect();
             }
         }
@@ -90,6 +91,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(StartupWindow)}: {ex}");
             }
         }
 
@@ -350,21 +352,21 @@ namespace Aimmy2
 
             await Dispatcher.InvokeAsync(() =>
             {
-                SetupTransitionGeometry();
+                SetupTransitionGeometry(_mainWindow);
                 _animationStartTime = DateTime.Now;
                 CompositionTarget.Rendering += OnRendering;
             });
         }
 
-        private void SetupTransitionGeometry()
+        private void SetupTransitionGeometry(MainWindow mainWindow)
         {
-            _mainWindow.Left = Left;
-            _mainWindow.Top = Top;
-            _mainWindow.Show();
-            _mainWindow.Opacity = 0;
+            mainWindow.Left = Left;
+            mainWindow.Top = Top;
+            mainWindow.Show();
+            mainWindow.Opacity = 0;
 
-            _targetWidth = _mainWindow.ActualWidth > 0 ? _mainWindow.ActualWidth : _mainWindow.Width;
-            _targetHeight = _mainWindow.ActualHeight > 0 ? _mainWindow.ActualHeight : _mainWindow.Height;
+            _targetWidth = mainWindow.ActualWidth > 0 ? mainWindow.ActualWidth : mainWindow.Width;
+            _targetHeight = mainWindow.ActualHeight > 0 ? mainWindow.ActualHeight : mainWindow.Height;
 
             RevealContainer.Width = _targetWidth;
             RevealContainer.Height = _targetHeight;
@@ -378,8 +380,8 @@ namespace Aimmy2
 
             RevealClip.Rect = new Rect(offsetX, offsetY, startWidth, startHeight);
 
-            Left = _mainWindow.Left - offsetX;
-            Top = _mainWindow.Top - offsetY;
+            Left = mainWindow.Left - offsetX;
+            Top = mainWindow.Top - offsetY;
             Width = _targetWidth;
             Height = _targetHeight;
         }
@@ -447,6 +449,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(StartupWindow)}: {ex}");
             }
         }
 
@@ -476,6 +479,7 @@ namespace Aimmy2
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(StartupWindow)}: {ex}");
                 Application.Current.Shutdown();
             }
         }

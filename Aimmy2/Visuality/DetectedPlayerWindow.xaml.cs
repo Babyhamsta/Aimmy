@@ -124,6 +124,7 @@ namespace Visuality
             }
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceWarning($"{nameof(DetectedPlayerWindow)}: {ex}");
             }
         }
 

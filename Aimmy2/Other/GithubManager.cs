@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Aimmy2.Other
 {
-    public class GithubManager
+    public class GithubManager : IDisposable
     {
         private readonly HttpClient httpClient;
 
@@ -17,7 +17,7 @@ namespace Aimmy2.Other
 
         private class GitHubContent
         {
-            public string name { get; set; }
+            public string? name { get; set; }
         }
 
         public async Task<(string tagName, string downloadUrl)> GetLatestReleaseInfo(string owner, string repo)
@@ -28,7 +28,8 @@ namespace Aimmy2.Other
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync();
-            var data = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(content);
+            var data = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(content)
+                ?? throw new InvalidOperationException("GitHub returned an empty release document.");
 
             string tagName = data["tag_name"].ToString() ?? throw new InvalidOperationException("Tag name is missing in the response");
             string downloadUrl = ((JsonElement)data["assets"]).EnumerateArray().First().GetProperty("browser_download_url").ToString();
@@ -38,7 +39,7 @@ namespace Aimmy2.Other
 
         public async Task<IEnumerable<string?>> FetchGithubFilesAsync(string url)
         {
-            var response = await httpClient.GetAsync(url);
+            using var response = await httpClient.GetAsync(url);
 
             response.EnsureSuccessStatusCode();
 
