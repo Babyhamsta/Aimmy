@@ -70,12 +70,8 @@ namespace Visuality
         }
         private void WriteJSON()
         {
-            SaveDictionary.WriteJSON(Dictionary.sliderSettings
-                                    .Concat(Dictionary.dropdownState)
-                                    .Where(kvp => kvp.Key != "Screen Capture Method")
-                                    .GroupBy(kvp => kvp.Key)
-                                    .ToDictionary(g => g.Key, g => g
-                                    .First().Value), $"bin\\configs\\{ConfigNameTextbox.Text}.cfg", RecommendedModelNameTextBox.Text, ExtraStrings);
+            SaveDictionary.WriteProfile($"bin\\configs\\{ConfigNameTextbox.Text}.cfg", RecommendedModelNameTextBox.Text,
+                ExtraStrings, includeCaptureMethod: false);
             LogManager.Log(LogManager.LogLevel.Info, $"Config has been saved to bin/configs.", true);
             Close();
         }

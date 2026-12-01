@@ -161,6 +161,14 @@
                                 HorizontalAlignment="Center"
                                 Width="50"
                                 Click="MenuSwitch" />
+                    <Ant:Button Tag="CurveMenu" ToolTip="Sensitivity Curve" AutomationProperties.Name="Sensitivity Curve"
+                                EffectBrush="{DynamicResource ThemeColor}" Background="Transparent" BorderThickness="0"
+                                VerticalAlignment="Top" HorizontalAlignment="Center" Width="50" Height="50"
+                                Padding="0" Margin="0,50,0,0" Click="MenuSwitch">
+                        <Path Width="21" Height="18" Stretch="Uniform" Stroke="White" StrokeThickness="1.8"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Data="M 2,17 C 6,17 8,16 10,10 S 14,3 20,3"/>
+                    </Ant:Button>
                     <Ant:Button x:Name="Menu2B"
                                 Tag="ModelMenu"
                                 ToolTip="Models"
@@ -179,7 +187,7 @@
                                 FontSize="20"
                                 HorizontalAlignment="Center"
                                 Width="50"
-                                Margin="0,50,0,0"
+                                Margin="0,100,0,0"
                                 Click="MenuSwitch" />
                     <Ant:Button x:Name="Menu3B"
                                 Tag="SettingsMenu"
@@ -199,7 +207,7 @@
                                 FontSize="20"
                                 HorizontalAlignment="Center"
                                 Width="50"
-                                Margin="0,100,0,0"
+                                Margin="0,150,0,0"
                                 Click="MenuSwitch" />
                     <Ant:Button x:Name="Menu4B"
                                 Tag="AboutMenu"
@@ -219,7 +227,7 @@
                                 FontSize="20"
                                 HorizontalAlignment="Center"
                                 Width="50"
-                                Margin="0,150,0,0"
+                                Margin="0,200,0,0"
                                 Click="MenuSwitch" />
                 </Grid>
 

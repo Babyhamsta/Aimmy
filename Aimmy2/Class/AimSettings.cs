@@ -1,13 +1,15 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Aimmy2.AILogic;
+using InputLogic;
 
 namespace Aimmy2.Class
 {
     internal sealed class RuntimeSettings(
         ImmutableDictionary<string, dynamic> sliders,
         ImmutableDictionary<string, dynamic> toggles,
-        ImmutableDictionary<string, dynamic> dropdowns)
+        ImmutableDictionary<string, dynamic> dropdowns,
+        SensitivityCurve? curve = null)
     {
         internal ImmutableDictionary<string, dynamic> Sliders { get; } = sliders;
         internal ImmutableDictionary<string, dynamic> Toggles { get; } = toggles;
@@ -37,6 +39,10 @@ namespace Aimmy2.Class
         public int AutoTriggerDelayMilliseconds { get; } = (int)(Slider(sliders, "Auto Trigger Delay") * 1000);
         public int MouseJitter { get; } = (int)Slider(sliders, "Mouse Jitter");
         public double MouseSensitivity { get; } = Slider(sliders, "Mouse Sensitivity (+/-)");
+        public bool CustomSensitivityCurve { get; } = Toggle(toggles, SensitivityCurve.ToggleKey);
+        public SensitivityCurve SensitivityCurve { get; } = curve ??
+            SensitivityCurve.Deserialize(sliders[SensitivityCurve.PointsKey] as string);
+        public float FovRadius => Math.Clamp((float)FovSize, 1f, ImageSize) * .5f;
         public double KalmanLeadTime { get; } = Slider(sliders, "Kalman Lead Time");
         public double WiseTheFoxLeadTime { get; } = Slider(sliders, "WiseTheFox Lead Time");
         public double ShalloeLeadMultiplier { get; } = Slider(sliders, "Shalloe Lead Multiplier");
@@ -82,6 +88,16 @@ namespace Aimmy2.Class
         private static readonly object WriteLock = new();
         private static volatile RuntimeSettings _current = new(Dictionary.DefaultSliders, Dictionary.DefaultToggles, Dictionary.DefaultDropdowns);
         public static RuntimeSettings Current => _current;
+        public static event Action? Changed;
+
+        // Publish the toggle and a selectable path together, including before the Aim menu is created.
+        private static RuntimeSettings WithMovementSettings(ImmutableDictionary<string, dynamic> sliders,
+            ImmutableDictionary<string, dynamic> toggles, ImmutableDictionary<string, dynamic> dropdowns, SensitivityCurve? curve = null)
+        {
+            if (toggles[SensitivityCurve.ToggleKey] is true && MovementPaths.IsBypassedByCurve(dropdowns["Movement Path"] as string))
+                dropdowns = dropdowns.SetItem("Movement Path", "Linear");
+            return new(sliders, toggles, dropdowns, curve);
+        }
 
         public static int ImageSize
         {
@@ -97,20 +113,50 @@ namespace Aimmy2.Class
 
         public static void SetSlider(string key, object value)
         {
+            if (key == SensitivityCurve.PointsKey)
+            {
+                SetSensitivityCurve(SensitivityCurve.Deserialize(value as string));
+                return;
+            }
             lock (WriteLock)
-                _current = new(_current.Sliders.SetItem(key, value), _current.Toggles, _current.Dropdowns);
+                _current = new(_current.Sliders.SetItem(key, value), _current.Toggles, _current.Dropdowns, _current.SensitivityCurve);
+            Changed?.Invoke();
+        }
+
+        public static void SetSensitivityCurve(SensitivityCurve curve)
+        {
+            lock (WriteLock)
+                _current = new(_current.Sliders.SetItem(SensitivityCurve.PointsKey, curve.Serialize()),
+                    _current.Toggles, _current.Dropdowns, curve);
+            Changed?.Invoke();
         }
 
         public static void SetToggle(string key, bool value)
         {
             lock (WriteLock)
-                _current = new(_current.Sliders, _current.Toggles.SetItem(key, value), _current.Dropdowns);
+                _current = WithMovementSettings(_current.Sliders, _current.Toggles.SetItem(key, value), _current.Dropdowns, _current.SensitivityCurve);
+            Changed?.Invoke();
+        }
+
+        internal static bool ToggleCustomCurveAndReportPathSwitch()
+        {
+            bool switched;
+            lock (WriteLock)
+            {
+                var previous = _current;
+                var toggles = previous.Toggles.SetItem(SensitivityCurve.ToggleKey, !previous.CustomSensitivityCurve);
+                _current = WithMovementSettings(previous.Sliders, toggles, previous.Dropdowns, previous.SensitivityCurve);
+                switched = previous.MovementPath != _current.MovementPath;
+            }
+            Changed?.Invoke();
+            return switched;
         }
 
         public static void SetDropdown(string key, string value)
         {
             lock (WriteLock)
-                _current = new(_current.Sliders, _current.Toggles, _current.Dropdowns.SetItem(key, value));
+                _current = WithMovementSettings(_current.Sliders, _current.Toggles, _current.Dropdowns.SetItem(key, value), _current.SensitivityCurve);
+            Changed?.Invoke();
         }
 
         public static void ApplyProfile(IReadOnlyDictionary<string, dynamic> values)
@@ -124,16 +170,20 @@ namespace Aimmy2.Class
                 var dropdowns = _current.Dropdowns.ToBuilder();
                 ApplyKnownValues(dropdowns, values);
 
-                var updated = new RuntimeSettings(sliders.ToImmutable(), _current.Toggles, dropdowns.ToImmutable());
+                bool enabled = values.TryGetValue(SensitivityCurve.ToggleKey, out var toggle) && toggle is true;
+                var toggles = _current.Toggles.SetItem(SensitivityCurve.ToggleKey, enabled);
+                var updated = WithMovementSettings(sliders.ToImmutable(), toggles, dropdowns.ToImmutable());
+                sliders[SensitivityCurve.PointsKey] = updated.SensitivityCurve.Serialize();
                 sliders["Lock Strictness"] = updated.StickyMaxMatchCost;
                 sliders["Lock Rescue Confidence"] = updated.StickyRescueFloorRatio;
                 sliders["NMS IoU Threshold"] = updated.NmsIouThreshold;
-                _current = new(sliders.ToImmutable(), updated.Toggles, updated.Dropdowns);
+                _current = new(sliders.ToImmutable(), updated.Toggles, updated.Dropdowns, updated.SensitivityCurve);
             }
+            Changed?.Invoke();
         }
 
         private static readonly string[] ProfileDefaults =
-            ["AI FPS Limit", "Sticky Aim Grace", "Lock Strictness", "Lock Rescue Confidence", "NMS IoU Threshold"];
+            ["AI FPS Limit", "Sticky Aim Grace", "Lock Strictness", "Lock Rescue Confidence", "NMS IoU Threshold", SensitivityCurve.PointsKey];
 
         public static void ApplyDropdowns(IReadOnlyDictionary<string, dynamic> values)
         {
@@ -141,8 +191,9 @@ namespace Aimmy2.Class
             {
                 var dropdowns = _current.Dropdowns.ToBuilder();
                 ApplyKnownValues(dropdowns, values);
-                _current = new(_current.Sliders, _current.Toggles, dropdowns.ToImmutable());
+                _current = WithMovementSettings(_current.Sliders, _current.Toggles, dropdowns.ToImmutable(), _current.SensitivityCurve);
             }
+            Changed?.Invoke();
         }
 
         public static void ApplyToggles(IReadOnlyDictionary<string, dynamic> values)
@@ -151,8 +202,9 @@ namespace Aimmy2.Class
             {
                 var toggles = _current.Toggles.ToBuilder();
                 ApplyKnownValues(toggles, values);
-                _current = new(_current.Sliders, toggles.ToImmutable(), _current.Dropdowns);
+                _current = WithMovementSettings(_current.Sliders, toggles.ToImmutable(), _current.Dropdowns, _current.SensitivityCurve);
             }
+            Changed?.Invoke();
         }
 
         private static void ApplyKnownValues(ImmutableDictionary<string, dynamic>.Builder destination, IReadOnlyDictionary<string, dynamic> values)

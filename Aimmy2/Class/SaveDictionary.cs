@@ -1,5 +1,6 @@
 ﻿using Aimmy2.Class;
 using Newtonsoft.Json;
+using InputLogic;
 using Other;
 using System.IO;
 using MessageBox = System.Windows.MessageBox;
@@ -69,6 +70,16 @@ namespace Class
                     if (!strict || dictionary.ContainsKey(key))
                         dictionary[key] = value;
             });
+        }
+
+        internal static void WriteProfile(string path = "bin\\configs\\Default.cfg", string suggestedModel = "",
+            string extraStrings = "", bool includeCaptureMethod = true)
+        {
+            var settings = AimSettings.Current;
+            var profile = settings.Sliders.SetItems(settings.Dropdowns)
+                .SetItem(SensitivityCurve.ToggleKey, settings.CustomSensitivityCurve);
+            if (!includeCaptureMethod) profile = profile.Remove("Screen Capture Method");
+            WriteJSON(profile, path, suggestedModel, extraStrings);
         }
 
         internal static void LoadProfile(string path) =>

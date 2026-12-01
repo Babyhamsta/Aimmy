@@ -67,7 +67,7 @@ namespace Aimmy2
         private bool _performanceHelperOpen;
 
         // Menu names constant
-        private static readonly string[] MenuNames = { "AimMenu", "ModelMenu", "SettingsMenu", "AboutMenu" };
+        private static readonly string[] MenuNames = { "AimMenu", "CurveMenu", "ModelMenu", "SettingsMenu", "AboutMenu" };
 
         #endregion
 
@@ -635,12 +635,7 @@ namespace Aimmy2
         {
             Dictionary.colorState["Theme Color"] = ThemeManager.GetThemeColorHex();
 
-            SaveDictionary.WriteJSON(Dictionary.sliderSettings
-                .Concat(Dictionary.dropdownState)
-                //.Where(kvp => kvp.Key != "Screen Capture Method")
-                .GroupBy(kvp => kvp.Key)
-                .ToDictionary(g => g.Key, g => g
-                .First().Value));
+            SaveDictionary.WriteProfile();
             SaveDictionary.WriteJSON(Dictionary.minimizeState, "bin\\minimize.cfg");
             SaveDictionary.WriteJSON(Dictionary.bindingSettings, "bin\\binding.cfg");
             SaveDictionary.WriteJSON(Dictionary.dropdownState, "bin\\dropdown.cfg");
@@ -685,6 +680,7 @@ namespace Aimmy2
         private UserControl CreateMenuControl(string menuName) => menuName switch
         {
             "AimMenu" => new AimMenuControl(),
+            "CurveMenu" => new CurveMenu(),
             "ModelMenu" => new ModelMenuControl(),
             "SettingsMenu" => new SettingsMenuControl(),
             "AboutMenu" => new AboutMenuControl(),
@@ -1007,7 +1003,7 @@ namespace Aimmy2
             var sliderConfigs = new[]
             {
                 ("FOV Size", uiManager.S_FOVSize, 640.0),
-                ("Mouse Sensitivity (+/-)", uiManager.S_MouseSensitivity, 0.8),
+                ("Mouse Sensitivity (+/-)", uiManager.S_MouseSensitivity, SensitivityCurve.DefaultSensitivity),
                 ("AI FPS Limit", uiManager.S_AIFpsLimit, 0.0),
                 ("Mouse Jitter", uiManager.S_MouseJitter, 0.0),
                 ("Sticky Aim Threshold", uiManager.S_StickyAimThreshold, 50),
@@ -1089,8 +1085,36 @@ namespace Aimmy2
 
         public void UpdateAimConfigSliderVisibility()
         {
-            // Don't show sliders if Aim Config section is collapsed
-            if (Dictionary.minimizeState.TryGetValue("Aim Config", out var collapsed) && collapsed == true)
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.InvokeAsync(UpdateAimConfigSliderVisibility);
+                return;
+            }
+
+            bool minimized = Dictionary.minimizeState.TryGetValue("Aim Config", out var collapsed) && collapsed is true;
+            var settings = AimSettings.Current;
+            if (uiManager.SensitivityClickCatcher is { } clickCatcher)
+                clickCatcher.Visibility = settings.CustomSensitivityCurve ? Visibility.Visible : Visibility.Collapsed;
+            if (uiManager.S_MouseSensitivity is { } sensitivity)
+            {
+                sensitivity.Visibility = minimized ? Visibility.Collapsed : Visibility.Visible;
+                sensitivity.SetMuted(settings.CustomSensitivityCurve);
+                sensitivity.IsHitTestVisible = !settings.CustomSensitivityCurve;
+                KeyboardNavigation.SetTabNavigation(sensitivity, settings.CustomSensitivityCurve ? KeyboardNavigationMode.None : KeyboardNavigationMode.Continue);
+                if (settings.CustomSensitivityCurve && sensitivity.IsKeyboardFocusWithin) Keyboard.ClearFocus();
+            }
+            if (uiManager.D_MovementPath is { } paths)
+            {
+                if (!Equals((paths.DropdownBox.SelectedItem as ComboBoxItem)?.Content, settings.MovementPath))
+                    paths.SelectOption(settings.MovementPath);
+                foreach (ComboBoxItem item in paths.DropdownBox.Items)
+                {
+                    if (!MovementPaths.IsBypassedByCurve(item.Content as string)) continue;
+                    item.Visibility = settings.CustomSensitivityCurve ? Visibility.Collapsed : Visibility.Visible;
+                    item.IsEnabled = !settings.CustomSensitivityCurve;
+                }
+            }
+            if (minimized)
             {
                 if (uiManager.S_YOffset != null) uiManager.S_YOffset.Visibility = Visibility.Collapsed;
                 if (uiManager.S_YOffsetPercent != null) uiManager.S_YOffsetPercent.Visibility = Visibility.Collapsed;

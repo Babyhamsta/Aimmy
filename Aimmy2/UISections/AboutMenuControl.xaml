@@ -12,10 +12,7 @@
         <StackPanel Margin="20">
 
             <!-- Hero Section -->
-            <Border Background="#15FFFFFF"
-                    BorderBrush="#3FFFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="5"
+            <Border Style="{StaticResource MenuCard}"
                     Padding="24"
                     Margin="0,0,0,16">
                 <StackPanel HorizontalAlignment="Center">
@@ -91,19 +88,11 @@
 
                     <!-- Update Button -->
                     <Ant:Button x:Name="CheckForUpdates"
-                                Background="#20FFFFFF"
-                                BorderBrush="Transparent"
-                                BorderThickness="0"
+                                Style="{StaticResource MenuActionButton}"
                                 Content="Check for Updates"
-                                FontWeight="Normal"
-                                FontSize="11"
                                 Height="32"
-                                materialDesign:ButtonAssist.CornerRadius="6"
-                                Foreground="White"
                                 Width="140"
                                 Margin="0,16,0,0"
-                                FontFamily="{StaticResource Atkinson Hyperlegible}"
-                                EffectBrush="{DynamicResource ThemeColor}"
                                 Click="CheckForUpdates_Click" />
                 </StackPanel>
             </Border>

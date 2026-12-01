@@ -48,6 +48,8 @@ namespace Aimmy2.UILibrary
             Slider.Value = Math.Round(Slider.Value + change, 2);
         }
 
+        internal void SetMuted(bool muted) => SliderContent.Opacity = muted ? 0.45 : 1.0;
+
         public void SetValueFormatter(Func<double, string> valueFormatter)
         {
             _valueFormatter = valueFormatter;

@@ -9,6 +9,7 @@ using MouseMovementLibraries.RazerSupport;
 using Other;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using UILibrary;
 
@@ -22,6 +23,8 @@ namespace Aimmy2.Controls
         //--
         private MainWindow? _mainWindow;
         private bool _isInitialized;
+        private readonly Action<string, int> _showNotice;
+        private int? _lastSensitivityNoticeTimestamp;
 
         // Local minimize state management
         private readonly Dictionary<string, bool> _localMinimizeState = new()
@@ -43,8 +46,11 @@ namespace Aimmy2.Controls
         public StackPanel FOVConfigPanel => FOVConfig;
         public ScrollViewer AimMenuScrollViewer => AimMenu;
 
-        public AimMenuControl()
+        public AimMenuControl() : this((message, duration) => Visuality.NoticeBar.Show(message, duration)) { }
+
+        internal AimMenuControl(Action<string, int> showNotice)
         {
+            _showNotice = showNotice;
             InitializeComponent();
         }
 
@@ -70,6 +76,8 @@ namespace Aimmy2.Controls
 
             // Apply minimize states after loading
             ApplyMinimizeStates();
+            AimSettings.Changed += mainWindow.UpdateAimConfigSliderVisibility;
+            mainWindow.UpdateAimConfigSliderVisibility();
         }
 
         #region Minimize State Management
@@ -300,26 +308,32 @@ namespace Aimmy2.Controls
 
             // Add sliders with validation
             AddConfigSliders(builder, uiManager);
-            builder.AddSeparator();
         }
 
         private void AddConfigSliders(SectionBuilder builder, UI uiManager)
         {
+            var sensitivity = CreateSlider("Mouse Sensitivity (+/-)", "Sensitivity", .01, .01, SensitivityCurve.Minimum,
+                SensitivityCurve.Maximum, "How fast the aim moves. Lower = faster and snappier, higher = slower and smoother.");
+            uiManager.S_MouseSensitivity = sensitivity;
+            sensitivity.Slider.PreviewMouseLeftButtonUp += (_, _) =>
+            {
+                var value = sensitivity.Slider.Value;
+                if (value >= 0.98)
+                    LogManager.Log(LogManager.LogLevel.Warning,
+                        "The Mouse Sensitivity you have set can cause Aimmy to be unable to aim, please decrease if you suffer from this problem", true);
+                else if (value <= 0.1)
+                    LogManager.Log(LogManager.LogLevel.Warning,
+                        "The Mouse Sensitivity you have set can cause Aimmy to be unstable to aim, please increase if you suffer from this problem", true);
+            };
+            var row = new Grid();
+            var clickCatcher = (Border)Resources["SensitivityClickCatcher"];
+            clickCatcher.PreviewMouseLeftButtonDown += OnLockedSensitivityClick;
+            uiManager.SensitivityClickCatcher = clickCatcher;
+            row.Children.Add(sensitivity);
+            row.Children.Add(clickCatcher);
+            AimConfig.Children.Add(row);
+
             builder
-                .AddSlider("Mouse Sensitivity (+/-)", "Sensitivity", 0.01, 0.01, 0.01, 1, s =>
-                {
-                    uiManager.S_MouseSensitivity = s;
-                    s.Slider.PreviewMouseLeftButtonUp += (sender, e) =>
-                    {
-                        var value = s.Slider.Value;
-                        if (value >= 0.98)
-                            LogManager.Log(LogManager.LogLevel.Warning,
-                                "The Mouse Sensitivity you have set can cause Aimmy to be unable to aim, please decrease if you suffer from this problem", true);
-                        else if (value <= 0.1)
-                            LogManager.Log(LogManager.LogLevel.Warning,
-                                "The Mouse Sensitivity you have set can cause Aimmy to be unstable to aim, please increase if you suffer from this problem", true);
-                    };
-                }, tooltip: "How fast the aim moves. Lower = faster and snappier, higher = slower and smoother.")
                 .AddSlider("Mouse Jitter", "Jitter", 1, 1, 0, 15, s => uiManager.S_MouseJitter = s,
                     tooltip: "Adds random small movements to make aim look more human-like.")
                 .AddToggle("Y Axis Percentage Adjustment", t => uiManager.T_YAxisPercentageAdjustment = t,
@@ -355,6 +369,15 @@ namespace Aimmy2.Controls
                         ? Visibility.Visible : Visibility.Collapsed;
                 }, tooltip: "Move aim point left or right as a percentage of the target box width.")
                 .AddSeparator();
+        }
+
+        private void OnLockedSensitivityClick(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            // WPF input timestamps are millisecond counters and can wrap.
+            if (_lastSensitivityNoticeTimestamp is int last && unchecked((uint)(e.Timestamp - last)) < 750) return;
+            _lastSensitivityNoticeTimestamp = e.Timestamp;
+            _showNotice("Custom Sensitivity Curve is enabled, adjust your sensitivity in the Curve tab.", 3000);
         }
 
         private void LoadPredictions()
@@ -657,6 +680,7 @@ namespace Aimmy2.Controls
         public void Dispose()
         {
             AIManager.ImageSizeUpdated -= OnImageSizeChanged;
+            if (_mainWindow != null) AimSettings.Changed -= _mainWindow.UpdateAimConfigSliderVisibility;
             // Save minimize states before disposing
             SaveMinimizeStatesToGlobal();
         }

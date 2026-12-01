@@ -17,7 +17,7 @@
                 CornerRadius="00"
                 BorderThickness="1,0,1,0"
                 BorderBrush="#3FFFFFFF">
-            <Grid>
+            <Grid x:Name="SliderContent">
                 <Label x:Name="SliderTitle"
                        Padding="10,10,10,10"
                        FontFamily="{StaticResource Atkinson Hyperlegible}"

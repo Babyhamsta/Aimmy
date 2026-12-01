@@ -6,6 +6,8 @@ namespace InputLogic
     {
         private static readonly int[] permutation = CreatePermutation();
 
+        internal static bool IsBypassedByCurve(string? path) => path is "Cubic Bezier" or "Exponential";
+
         private static int[] CreatePermutation()
         {
             // perlin noise permutation table

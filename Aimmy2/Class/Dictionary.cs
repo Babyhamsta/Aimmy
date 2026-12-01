@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Aimmy2.AILogic;
+using InputLogic;
 using Visuality;
 
 namespace Aimmy2.Class
@@ -28,7 +29,8 @@ namespace Aimmy2.Class
             { "AI FPS Limit", 0 },
             { "FOV Size", 640 },
             { "Dynamic FOV Size", 200 },
-            { "Mouse Sensitivity (+/-)", 0.80 },
+            { "Mouse Sensitivity (+/-)", SensitivityCurve.DefaultSensitivity },
+            { SensitivityCurve.PointsKey, SensitivityCurve.Flat.Serialize() },
             { "Mouse Jitter", 4 },
             { "Sticky Aim Threshold", 50 },
             { "Sticky Aim Grace", StickyAimSelector.DefaultGraceMilliseconds },
@@ -58,6 +60,7 @@ namespace Aimmy2.Class
         internal static readonly ImmutableDictionary<string, dynamic> DefaultToggles = new Dictionary<string, dynamic>()
         {
             { "Aim Assist", false },
+            { SensitivityCurve.ToggleKey, false },
             { "Sticky Aim", false },
             { "Constant AI Tracking", false },
             { "Predictions", false },

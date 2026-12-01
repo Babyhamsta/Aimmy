@@ -15,6 +15,7 @@ namespace InputLogic
         private const uint MOUSEEVENTF_MOVE = 0x0001;
         private static readonly PointerMotion Motion = new();
         private static string? _lastMovementPath;
+        private static bool _lastCustomSensitivityCurve;
         internal static void PauseMovement(long timestamp) => Motion.Pause(timestamp);
         internal static void ResetMovement() => Motion.Reset();
 
@@ -55,23 +56,34 @@ namespace InputLogic
             return (mouseDownAction, mouseUpAction);
         }
 
-        public static void MoveCrosshair(RuntimeSettings settings, float targetX, float targetY, float observedX, float observedY, long timestamp)
+        internal static Point ComputeMovement(RuntimeSettings settings, float targetX, float targetY, float observedX, float observedY, long timestamp)
         {
             string path = settings.MovementPath;
-            if (_lastMovementPath != path)
+            if (_lastMovementPath != path || _lastCustomSensitivityCurve != settings.CustomSensitivityCurve)
             {
                 Motion.Reset();
                 _lastMovementPath = path;
+                _lastCustomSensitivityCurve = settings.CustomSensitivityCurve;
             }
 
             var target = new PointF(targetX, targetY);
             double smoothing = settings.EmaSmoothingEnabled ? settings.EmaSmoothing : 1;
             double sensitivity = settings.MouseSensitivity;
+            if (settings.CustomSensitivityCurve)
+            {
+                sensitivity = settings.SensitivityCurve.Evaluate(float.Hypot(targetX, targetY) / settings.FovRadius);
+                if (path != "Perlin Noise") path = "Linear";
+            }
             int jitter = settings.MouseJitter;
             var command = MovementPaths.GetCommand(path, target, sensitivity);
             var observed = new PointF(observedX, observedY);
-            var newPosition = Motion.Step(command, observed, timestamp, smoothing,
+            return Motion.Step(command, observed, timestamp, smoothing,
                 MouseRandom.Next(-jitter, jitter + 1), MouseRandom.Next(-jitter, jitter + 1));
+        }
+
+        public static void MoveCrosshair(RuntimeSettings settings, float targetX, float targetY, float observedX, float observedY, long timestamp)
+        {
+            var newPosition = ComputeMovement(settings, targetX, targetY, observedX, observedY, timestamp);
             if (newPosition == Point.Empty) return;
 
             switch (settings.MouseMovementMethod)
