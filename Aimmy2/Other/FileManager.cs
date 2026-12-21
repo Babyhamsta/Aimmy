@@ -335,6 +335,9 @@ namespace Other
                 {
                     if (InQuittingState) return;
                     string[] configFiles = Directory.GetFiles("bin/configs", "*.cfg");
+
+                    // Reselecting the loaded config must not reload it over unsaved changes.
+                    ConfigListBox.SelectionChanged -= ConfigListBox_SelectionChanged;
                     ConfigListBox.Items.Clear();
 
                     foreach (string filePath in configFiles)
@@ -349,6 +352,11 @@ namespace Other
 
                         SelectedConfigNotifier.Content = "Loaded Config: " + lastLoadedConfig;
                     }
+                    ConfigListBox.SelectionChanged += ConfigListBox_SelectionChanged;
+
+                    // An edit to the loaded config itself still applies.
+                    if (e?.ChangeType == WatcherChangeTypes.Changed && e.Name == Dictionary.lastLoadedConfig)
+                        PropertyChanger.PostNewConfig(Path.Combine("bin/configs", e.Name), true);
                 });
             }
         }
