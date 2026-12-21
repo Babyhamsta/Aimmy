@@ -55,7 +55,8 @@ namespace Aimmy2
                 };
 
                 // Load saved colors
-                SaveDictionary.LoadJSON(colorState, "bin\\colors.cfg");
+                // MainWindow reads this file again and reports any problem once notices can be shown.
+                SaveDictionary.LoadJSON(colorState, "bin\\colors.cfg", notifyUser: false);
 
                 // Apply theme color if found
                 if (colorState.TryGetValue("Theme Color", out var themeColor) && themeColor is string colorString)
