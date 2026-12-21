@@ -27,7 +27,15 @@ namespace Aimmy2.UILibrary
 
                 var encodedName = Uri.EscapeDataString(Name);
                 var downloadUri = new Uri($"https://github.com/BabyHamsta/Aimmy/raw/Aimmy-V2/{Path}/{encodedName}");
-                var downloadResult = await DownloadFileAsync(downloadUri, Path, Name);
+                bool downloadResult = false;
+                try
+                {
+                    downloadResult = await DownloadFileAsync(downloadUri, Path, Name);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
+                {
+                    LogManager.Log(LogManager.LogLevel.Error, $"Failed to download {Name}: {ex.Message}", true);
+                }
 
                 if (downloadResult)
                 {
@@ -55,7 +63,7 @@ namespace Aimmy2.UILibrary
 
         private static async Task<bool> DownloadFileAsync(Uri uri, string path, string name)
         {
-            using var response = await httpClient.GetAsync(uri);
+            using var response = await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -63,12 +71,26 @@ namespace Aimmy2.UILibrary
                 return false;
             }
 
-            var content = await response.Content.ReadAsByteArrayAsync();
             var filePath = Path.Combine("bin", path, name);
 
             if (Path.GetDirectoryName(filePath) is { Length: > 0 } directory)
                 Directory.CreateDirectory(directory);
-            await File.WriteAllBytesAsync(filePath, content);
+
+            // The model and config lists watch this folder, so the final name must only appear once the file is complete.
+            var partialPath = filePath + ".part";
+            try
+            {
+                await using (var file = File.Create(partialPath))
+                {
+                    await response.Content.CopyToAsync(file);
+                }
+                File.Move(partialPath, filePath, true);
+            }
+            catch
+            {
+                File.Delete(partialPath);
+                throw;
+            }
             return true;
         }
 
