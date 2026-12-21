@@ -20,7 +20,7 @@ namespace Aimmy2.Other
             public string? name { get; set; }
         }
 
-        public async Task<(string tagName, string downloadUrl)> GetLatestReleaseInfo(string owner, string repo)
+        public async Task<(string tagName, string downloadUrl, string digest)> GetLatestReleaseInfo(string owner, string repo)
         {
             string apiUrl = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
 
@@ -32,9 +32,12 @@ namespace Aimmy2.Other
                 ?? throw new InvalidOperationException("GitHub returned an empty release document.");
 
             string tagName = data["tag_name"].ToString() ?? throw new InvalidOperationException("Tag name is missing in the response");
-            string downloadUrl = ((JsonElement)data["assets"]).EnumerateArray().First().GetProperty("browser_download_url").ToString();
+            var asset = ((JsonElement)data["assets"]).EnumerateArray()
+                .First(a => a.GetProperty("name").ToString().EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+            string downloadUrl = asset.GetProperty("browser_download_url").ToString();
+            string digest = asset.GetProperty("digest").ToString();
 
-            return (tagName, downloadUrl);
+            return (tagName, downloadUrl, digest);
         }
 
         public async Task<IEnumerable<string?>> FetchGithubFilesAsync(string url)
