@@ -275,24 +275,17 @@ namespace Aimmy2.Controls
                     string fileName = Path.GetFileName(file);
                     string destPath = Path.Combine(destDir, fileName);
 
-                    if (File.Exists(destPath))
-                    {
-                        string duplicatePath = Path.Combine(destDir, Path.GetFileNameWithoutExtension(fileName) + "-DUPLICATED" + Path.GetExtension(fileName));
-                        File.Move(file, duplicatePath);
-                        new NoticeBar($"Duplicate model renamed: {Path.GetFileName(duplicatePath)}", 3000).Show();
-                        continue;
-                    }
                     try
                     {
-                        File.Move(file, destPath);
-
-                        var item = new ListBoxItem
+                        if (File.Exists(destPath))
                         {
-                            Content = Path.GetFileName(destPath),
-                            Tag = destPath
-                        };
+                            string duplicatePath = Path.Combine(destDir, Path.GetFileNameWithoutExtension(fileName) + "-DUPLICATED" + Path.GetExtension(fileName));
+                            File.Move(file, duplicatePath);
+                            new NoticeBar($"Duplicate model renamed: {Path.GetFileName(duplicatePath)}", 3000).Show();
+                            continue;
+                        }
 
-                        ModelListBox.Items.Add(item);
+                        File.Move(file, destPath);
                         new NoticeBar($"Model moved: {Path.GetFileName(destPath)}", 3000).Show();
                     }
                     catch (Exception ex)
@@ -335,25 +328,17 @@ namespace Aimmy2.Controls
                     string fileName = Path.GetFileName(file);
                     string destPath = Path.Combine(destDir, fileName);
 
-                    if (File.Exists(destPath))
-                    {
-                        string duplicatePath = Path.Combine(destDir, Path.GetFileNameWithoutExtension(fileName) + "-DUPLICATED" + Path.GetExtension(fileName));
-                        File.Move(file, duplicatePath);
-                        new NoticeBar($"Duplicate config renamed: {Path.GetFileName(duplicatePath)}", 3000).Show();
-                        continue;
-                    }
-
                     try
                     {
-                        File.Move(file, destPath);
-
-                        var item = new ListBoxItem
+                        if (File.Exists(destPath))
                         {
-                            Content = Path.GetFileName(destPath),
-                            Tag = destPath
-                        };
+                            string duplicatePath = Path.Combine(destDir, Path.GetFileNameWithoutExtension(fileName) + "-DUPLICATED" + Path.GetExtension(fileName));
+                            File.Move(file, duplicatePath);
+                            new NoticeBar($"Duplicate config renamed: {Path.GetFileName(duplicatePath)}", 3000).Show();
+                            continue;
+                        }
 
-                        ConfigsListBox.Items.Add(item);
+                        File.Move(file, destPath);
                         new NoticeBar($"Config moved: {Path.GetFileName(destPath)}", 3000).Show();
                     }
                     catch (Exception ex)
