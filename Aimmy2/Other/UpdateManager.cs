@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Security.Cryptography;
 
 namespace Other
 {
@@ -40,7 +41,7 @@ namespace Other
         public async Task CheckForUpdate(string currentVersion)
         {
             using GithubManager githubManager = new();
-            var (latestVersion, latestZipUrl) = await githubManager.GetLatestReleaseInfo("Babyhamsta", "Aimmy");
+            var (latestVersion, latestZipUrl, latestZipDigest) = await githubManager.GetLatestReleaseInfo("Babyhamsta", "Aimmy");
 
             if (string.IsNullOrEmpty(latestVersion) || string.IsNullOrEmpty(latestZipUrl))
             {
@@ -64,10 +65,10 @@ namespace Other
 
             // Only update if latest version is newer
             LogManager.Log(LogManager.LogLevel.Info, $"A new version is available: {latestVersion}. Current version: {currentVersion}.", true);
-            await DoUpdate(latestZipUrl);
+            await DoUpdate(latestZipUrl, latestZipDigest);
         }
 
-        private async Task DoUpdate(string latestZipUrl)
+        private async Task DoUpdate(string latestZipUrl, string expectedDigest)
         {
             // Download the newest release of Aimmy to %temp%
             string envTempPath = Path.GetTempPath();
@@ -78,7 +79,7 @@ namespace Other
             response.EnsureSuccessStatusCode();
             using var stream = await response.Content.ReadAsStreamAsync();
             string extractPath = Path.Combine(envTempPath, "AimmyUpdate");
-            await SaveAndExtractArchiveAsync(stream, localZipPath, extractPath);
+            await SaveAndExtractArchiveAsync(stream, localZipPath, extractPath, expectedDigest);
 
             // Create a batch script to move the files and restart Aimmy
             string? mainAppPath = Environment.ProcessPath;
@@ -103,13 +104,24 @@ namespace Other
             Environment.Exit(0);
         }
 
-        internal static async Task SaveAndExtractArchiveAsync(Stream content, string zipPath, string extractPath)
+        internal static async Task SaveAndExtractArchiveAsync(Stream content, string zipPath, string extractPath, string expectedDigest)
         {
             using (var file = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true))
             {
                 await content.CopyToAsync(file);
             }
-            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, extractPath, true));
+
+            await Task.Run(() =>
+            {
+                using (var file = File.OpenRead(zipPath))
+                {
+                    string digest = "sha256:" + Convert.ToHexString(SHA256.HashData(file));
+                    if (!digest.Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The downloaded update does not match the checksum published on GitHub.");
+                }
+
+                ZipFile.ExtractToDirectory(zipPath, extractPath, true);
+            });
         }
 
         public void Dispose()
