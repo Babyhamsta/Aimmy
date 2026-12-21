@@ -87,21 +87,25 @@ namespace Other
 
             string batchScriptPath = Path.Combine(mainAppDir!, "update.bat");
 
-            using (StreamWriter sw = new(batchScriptPath))
-            {
-                sw.WriteLine("@echo off");
-                sw.WriteLine("timeout /t 3 /nobreak");
-                sw.WriteLine($"xcopy /Y \"{extractPath}\\*\" \"{mainAppDir}\"");
-                sw.WriteLine($"start \"\" \"{mainAppPath}\"");
-                sw.WriteLine($"del /f \"{localZipPath}\"");
-                sw.WriteLine($"rd /s /q \"{extractPath}\"");
-                sw.WriteLine($"del /f \"{batchScriptPath}\"");
-                sw.WriteLine($"( del /F /Q \"%~f0\" >nul 2>&1 & exit ) >nul");
-            }
+            await File.WriteAllLinesAsync(batchScriptPath, BuildUpdateScript(localZipPath, extractPath, mainAppDir, mainAppPath!));
 
             Process.Start(batchScriptPath);
             Environment.Exit(0);
         }
+
+        internal static string[] BuildUpdateScript(string zipPath, string extractPath, string appDir, string appPath) =>
+        [
+            "@echo off",
+            // The script is UTF-8 and the paths can contain a non-ASCII user name.
+            "chcp 65001 >nul",
+            // The archive ships default settings in bin, which must not replace the user's own.
+            // Retries cover the time Aimmy needs to exit and unlock its files.
+            $"robocopy \"{extractPath}\" \"{appDir}\" /E /XD \"{Path.Combine(extractPath, "bin")}\" /R:15 /W:1",
+            $"start \"\" \"{appPath}\"",
+            $"del /f \"{zipPath}\"",
+            $"rd /s /q \"{extractPath}\"",
+            "( del /F /Q \"%~f0\" >nul 2>&1 & exit ) >nul"
+        ];
 
         internal static async Task SaveAndExtractArchiveAsync(Stream content, string zipPath, string extractPath)
         {
@@ -109,7 +113,13 @@ namespace Other
             {
                 await content.CopyToAsync(file);
             }
-            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, extractPath, true));
+
+            await Task.Run(() =>
+            {
+                // Files left by an interrupted update would be copied along with the new version.
+                if (Directory.Exists(extractPath)) Directory.Delete(extractPath, true);
+                ZipFile.ExtractToDirectory(zipPath, extractPath);
+            });
         }
 
         public void Dispose()
