@@ -125,12 +125,15 @@ namespace Aimmy2.Controls
 
                     ModelStoreScroller.Children.Add(new TextBlock
                     {
-                        Text = "Failed to load store",
+                        Text = "Failed to load store. Reopen this tab to try again.",
                         Foreground = System.Windows.Media.Brushes.Red,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 20, 0, 0)
                     });
                 });
+
+                // Opening the tab again retries.
+                lock (_storeLock) _storeLoaded = false;
             }
         }
 
