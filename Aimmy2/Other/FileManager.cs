@@ -355,29 +355,21 @@ namespace Other
 
         public static async Task<HashSet<string>> RetrieveAndAddFiles(string repoLink, string localPath, HashSet<string> allFiles)
         {
-            try
+            using GithubManager githubManager = new();
+
+            var files = await githubManager.FetchGithubFilesAsync(repoLink);
+
+            foreach (var file in files)
             {
-                using GithubManager githubManager = new();
+                if (file == null) continue;
 
-                var files = await githubManager.FetchGithubFilesAsync(repoLink);
-
-                foreach (var file in files)
+                if (!allFiles.Contains(file) && !File.Exists(Path.Combine(localPath, file)))
                 {
-                    if (file == null) continue;
-
-                    if (!allFiles.Contains(file) && !File.Exists(Path.Combine(localPath, file)))
-                    {
-                        allFiles.Add(file);
-                    }
+                    allFiles.Add(file);
                 }
-
-
-                return allFiles;
             }
-            catch (Exception ex)
-            {
-                throw new Exception(ex.ToString());
-            }
+
+            return allFiles;
         }
     }
 }
