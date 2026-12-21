@@ -32,8 +32,16 @@ namespace Other
             {
                 lock (FileLock)
                 {
-                    using StreamWriter writer = new("debug.txt", true);
-                    writer.WriteLine($"[{DateTime.Now}] [{lvl.ToString().ToUpperInvariant()}]: {message}");
+                    try
+                    {
+                        using StreamWriter writer = new("debug.txt", true);
+                        writer.WriteLine($"[{DateTime.Now}] [{lvl.ToString().ToUpperInvariant()}]: {message}");
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Log is called from catch blocks and the AI loop, so a locked file must not throw there.
+                        Trace.TraceWarning($"{nameof(LogManager)}: {ex.Message}");
+                    }
                 }
             }
         }
